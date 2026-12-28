@@ -3,7 +3,28 @@ const others = new Map(); // id -> player
 if (location.protocol.startsWith('http')) startOnline();
 
 function startOnline() {
-    const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+    // Static hosts like GitHub Pages cannot run server.js. If no WebSocket server
+    // answers, fall back to the built-in localStorage single-player mode instead
+    // of blocking login. A server can be specified with ?server=wss://your-host
+    const customServer = new URLSearchParams(location.search).get('server');
+    const url = customServer || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+    let socket;
+    try { socket = new WebSocket(url); }
+    catch (e) { useOfflineMode(); return; }
+
+    const local = {
+        getUsersFromStorage, saveUsersToStorage, handleLogin, handleSignup
+    };
+    let opened = false, offline = false, shownNotice = false;
+    function useOfflineMode() {
+        if (offline) return;
+        offline = true;
+        window.offlineMode = true;
+        Object.assign(window, local);
+        // Null hooks let the game handle its own respawns and skip network updates.
+        sendWorldMobs = sendWorldNodes = sendWorldHit = sendWorldRespawn = null;
+    }
+
     const send = (msg) => socket.readyState === 1 && socket.send(JSON.stringify(msg));
     let record = null, lastSaved = '', sentLook = '';
 
@@ -75,7 +96,13 @@ function startOnline() {
         if (msg.type === 'mobs' && typeof applyWorldMobs === 'function') applyWorldMobs(msg.mobs);
         if (msg.type === 'chat') addChatLine(`${msg.name}: ${msg.text}`);
     };
-    socket.onclose = () => { others.clear(); alert('Lost connection to the server. Reload the page to log in again.'); };
+    socket.onopen = () => { opened = true; };
+    socket.onerror = () => { if (!opened) useOfflineMode(); };
+    socket.onclose = () => {
+        if (!opened) { useOfflineMode(); return; }
+        others.clear();
+        alert('Lost connection to the server. Reload the page to log in again.');
+    };
 
     const gearSrc = (slot) => {
         const gear = equipment[slot];
@@ -86,6 +113,10 @@ function startOnline() {
     };
 
     setInterval(() => {
+        if (offline && !shownNotice && activeUsername && document.getElementById('gameScreen').classList.contains('active')) {
+            shownNotice = true;
+            if (typeof showMessage === 'function') showMessage('Offline mode: progress saves in this browser');
+        }
         if (!activeUsername || !document.getElementById('gameScreen').classList.contains('active')) return;
         const msg = { type: 'move', x: playerX, y: playerY, dir: currentDirection, frame: currentFrame };
         const look = {
