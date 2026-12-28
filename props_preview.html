@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Town prop picker</title>
+<style>
+  body { background:#141210; color:#eee; font-family:sans-serif; margin:16px; }
+  h1,h2 { color:#cd9b1d; margin:18px 0 8px; }
+  .bar { position:sticky; top:0; background:#1e1a16; border:2px solid #cd9b1d; padding:10px 12px;
+         display:flex; flex-wrap:wrap; gap:8px; align-items:center; z-index:5; }
+  button { background:#332b22; color:#eee; border:1px solid #7a6040; padding:6px 10px; cursor:pointer; font-size:13px; }
+  button.active { background:#cd9b1d; color:#141210; font-weight:bold; border-color:#ffe08a; }
+  label { font-size:13px; color:#cd9b1d; }
+  input[type=range] { width:120px; }
+  .note { color:#aaa; font-size:13px; margin:8px 0; }
+  .sheet { position:relative; display:block; border:2px solid #cd9b1d; line-height:0; margin-bottom:18px; }
+  .sheet img { display:block; width:100%; height:auto; image-rendering:pixelated; }
+  .cell { position:absolute; border:1px dashed rgba(255,255,255,.35); box-sizing:border-box; cursor:pointer; }
+  .cell:hover { border:2px solid #fff; background:rgba(255,255,255,.12); }
+  .cell.empty { cursor:default; border-color:rgba(255,255,255,.08); }
+  .cell.empty:hover { border:1px dashed rgba(255,255,255,.08); background:none; }
+  .label { position:absolute; font:10px monospace; color:#fff; background:rgba(0,0,0,.72); padding:1px 2px;
+           line-height:12px; pointer-events:none; }
+  .cell.selected { border:3px solid #00ffcc !important; }
+  .preview { position:relative; width:760px; height:420px; background:#3f6b34; border:2px solid #cd9b1d;
+             overflow:hidden; image-rendering:pixelated; }
+  .preview .prop { position:absolute; image-rendering:pixelated; transform:translateX(-50%); }
+  .preview .tag { position:absolute; transform:translateX(-50%); color:#fff; font:bold 12px sans-serif;
+                  text-shadow:1px 1px 2px #000; white-space:nowrap; }
+  code { color:#00ffcc; }
+</style>
+</head>
+<body>
+<h1>Town prop picker</h1>
+<p class="note">Choose a station above, then click any prop cell to assign it. Selections are saved automatically
+and appear live in the game. Adjust the height slider if a prop looks too big or small.</p>
+
+<div class="bar" id="bar"></div>
+<h2>Town preview</h2>
+<div class="preview" id="preview"></div>
+<h2>Prop sheets</h2>
+<div id="out"></div>
+
+<script>
+const PROP_BOXES = {
+  '1x1': {'0,0':[26,157,101,87], '0,1':[28,149,99,95], '0,2':[10,149,93,95], '0,3':[11,140,100,102], '0,4':[12,166,90,81], '0,5':[15,149,87,100], '0,6':[25,159,99,87], '0,7':[25,156,100,87], '0,8':[27,149,80,97], '0,9':[14,158,112,86], '0,10':[28,142,84,103], '0,11':[16,151,107,88], '0,12':[69,166,59,79], '0,13':[34,150,71,72], '0,14':[7,167,53,74], '0,15':[23,199,78,52], '1,0':[17,150,83,95], '1,1':[16,162,105,83], '1,2':[20,151,99,87], '1,3':[17,149,94,102], '1,4':[7,154,118,91], '1,5':[15,156,102,90], '1,6':[22,153,91,93], '1,7':[14,164,91,83], '1,8':[8,169,114,75], '1,9':[32,142,95,102], '1,10':[21,140,90,102], '1,11':[14,151,88,96], '1,12':[24,159,97,85], '1,13':[27,147,71,98], '1,14':[14,152,114,92], '1,15':[39,140,74,105], '2,0':[12,154,111,85], '2,1':[17,150,83,95], '2,2':[18,151,97,86], '2,3':[14,146,98,105], '2,4':[0,151,123,97], '2,5':[16,154,108,95], '2,6':[25,167,94,79], '2,7':[18,154,98,90], '2,8':[46,165,44,70], '2,9':[47,166,44,69], '2,10':[21,156,44,71], '2,11':[63,156,45,67], '2,12':[70,175,44,69], '2,13':[32,173,44,70], '2,14':[20,179,86,70], '2,15':[27,191,80,55], '3,0':[24,195,66,49], '3,1':[28,207,47,34], '3,2':[43,198,63,43], '3,3':[28,195,68,50], '3,4':[39,202,45,36], '3,5':[20,179,86,70], '3,6':[25,188,86,59], '3,7':[22,189,84,61], '3,8':[18,197,69,50], '3,9':[42,196,66,45], '3,10':[28,195,68,50], '3,11':[39,202,45,36], '3,12':[19,171,101,78], '3,13':[18,164,97,78], '3,14':[15,185,96,64], '3,15':[17,184,86,66], '4,0':[19,171,101,78], '4,1':[10,164,105,81], '4,2':[15,185,96,64], '4,3':[13,184,90,66], '4,4':[34,192,63,57], '4,5':[41,198,44,41], '4,6':[36,192,61,54], '4,7':[41,198,44,40], '4,8':[30,188,64,57], '4,9':[43,198,42,39], '4,10':[34,185,68,55], '4,11':[30,187,72,59], '4,12':[28,186,72,54], '4,13':[28,188,78,53], '4,14':[40,181,56,55], '4,15':[40,182,61,55], '5,0':[42,179,47,59], '5,1':[39,179,50,62], '5,2':[34,159,63,89], '5,3':[25,159,72,89], '5,4':[18,169,97,73], '5,5':[18,169,97,74], '5,6':[20,178,78,68], '5,7':[21,178,77,69], '5,8':[12,174,94,68], '5,9':[10,174,96,77], '5,10':[17,177,102,67], '5,11':[17,177,102,67], '5,12':[7,179,99,67], '5,13':[7,177,101,72], '5,14':[27,178,62,73], '5,15':[25,178,64,73], '6,0':[25,183,92,64], '6,1':[25,183,92,64], '6,2':[18,178,95,60], '6,3':[18,178,95,60], '6,4':[8,157,118,90], '6,5':[8,157,118,90], '6,6':[8,161,107,91], '6,7':[8,161,107,91], '6,8':[15,161,96,89], '6,9':[14,161,97,89], '6,10':[22,215,41,15], '6,11':[81,219,21,15], '6,12':[47,203,21,21], '6,13':[39,228,40,11], '6,14':[50,226,32,12], '6,15':[47,215,11,17], '7,0':[62,222,21,21], '7,1':[45,215,36,22], '7,2':[40,204,32,18], '7,3':[28,214,40,18], '7,4':[41,215,15,10], '7,5':[69,230,15,12], '7,6':[22,201,51,29]},
+  '2x2': {'0,0':[13,39,233,206], '0,1':[11,40,235,204], '0,2':[11,32,233,224], '0,3':[13,24,235,262], '0,4':[3,38,244,248], '0,5':[7,39,229,213], '0,6':[9,28,243,221], '0,7':[20,23,226,224]},
+  '4x4': {'0,0':[26,222,419,275], '0,1':[101,184,337,285], '0,2':[74,216,421,278], '0,3':[76,201,339,303], '0,4':[27,233,413,276], '0,5':[106,185,342,281], '0,6':[67,233,410,257], '0,7':[77,208,345,297], '1,0':[3,199,458,312], '1,1':[51,198,460,311], '1,2':[53,188,459,298], '1,3':[3,189,460,297], '1,4':[2,156,455,353], '1,5':[55,158,452,353], '1,6':[58,162,454,323], '1,7':[5,159,455,324], '2,0':[5,207,427,301], '2,1':[83,206,423,303], '2,2':[83,173,427,297], '2,3':[9,175,420,297], '2,4':[6,151,426,358], '2,5':[82,152,427,356], '2,6':[82,156,426,314], '2,7':[7,155,424,317]}
+};
+
+const SHEETS = [
+  { key: '1x1', file: 'props_1x1.png', cw: 128, ch: 256, cols: 16, rows: 9, displayWidth: 1024 },
+  { key: '2x2', file: 'props_2x2.png', cw: 256, ch: 286, cols: 8, rows: 1, displayWidth: 1024 },
+  { key: '4x4', file: 'props_4x4.png', cw: 512, ch: 512, cols: 8, rows: 4, displayWidth: 1024 }
+];
+const STATIONS = [
+  { type: 'forge', name: 'Forge', x: 180, y: 210 },
+  { type: 'bank', name: 'Bank', x: 520, y: 210 },
+  { type: 'shop', name: 'Shop', x: 180, y: 370 },
+  { type: 'fire', name: 'Campfire', x: 520, y: 370 },
+  { type: 'quest', name: 'Village Elder', x: 355, y: 390 }
+];
+const DEFAULTS = {
+  forge: { sheet: '2x2', col: 0, row: 0, height: 145 },
+  bank:  { sheet: '2x2', col: 2, row: 0, height: 145 },
+  shop:  { sheet: '2x2', col: 4, row: 0, height: 150 },
+  fire:  { sheet: '1x1', col: 4, row: 4, height: 65 },
+  quest: { sheet: '2x2', col: 6, row: 0, height: 145 }
+};
+
+let selected = Object.assign({}, DEFAULTS);
+try {
+  const saved = JSON.parse(localStorage.getItem('stationProps') || '{}');
+  if (saved._v === 3) Object.assign(selected, saved);
+} catch (e) {}
+let active = 'forge';
+
+function save() {
+  localStorage.setItem('stationProps', JSON.stringify(Object.assign({ _v: 3 }, selected)));
+  window.dispatchEvent(new Event('station-props-changed'));
+  renderBar();
+  renderPreview();
+  highlightCells();
+}
+
+const bar = document.getElementById('bar');
+function renderBar() {
+  bar.innerHTML = '';
+  for (const st of STATIONS) {
+    const b = document.createElement('button');
+    b.textContent = st.name + (active === st.type ? ' ◀' : '');
+    if (active === st.type) b.className = 'active';
+    b.onclick = () => { active = st.type; renderBar(); highlightCells(); };
+    bar.appendChild(b);
+  }
+  const sizeLabel = document.createElement('label');
+  sizeLabel.textContent = ' Height ';
+  bar.appendChild(sizeLabel);
+  const slider = document.createElement('input');
+  slider.type = 'range'; slider.min = 40; slider.max = 280; slider.value = selected[active].height || 120;
+  slider.oninput = () => { selected[active].height = +slider.value; save(); };
+  bar.appendChild(slider);
+  const sizeVal = document.createElement('span');
+  sizeVal.textContent = (selected[active].height || 120) + 'px';
+  bar.appendChild(sizeVal);
+  const reset = document.createElement('button');
+  reset.textContent = 'Reset to defaults';
+  reset.onclick = () => { selected = Object.assign({}, DEFAULTS); save(); };
+  bar.appendChild(reset);
+}
+
+const cellEls = [];
+const out = document.getElementById('out');
+for (const s of SHEETS) {
+  const h = document.createElement('h2');
+  h.textContent = `${s.file}  (${s.cols} cols x ${s.rows} rows, ${s.cw}x${s.ch}px cells)`;
+  out.appendChild(h);
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet';
+  wrap.style.width = s.displayWidth + 'px';
+  const img = document.createElement('img');
+  img.src = s.file;
+  wrap.appendChild(img);
+  const scale = s.displayWidth / (s.cols * s.cw);
+  const cw = s.cw * scale, ch = s.ch * scale;
+  for (let r = 0; r < s.rows; r++) {
+    for (let c = 0; c < s.cols; c++) {
+      const box = PROP_BOXES[s.key][r + ',' + c];
+      const d = document.createElement('div');
+      d.className = 'cell' + (box ? '' : ' empty');
+      d.style.cssText = `left:${c*cw}px;top:${r*ch}px;width:${cw}px;height:${ch}px;`;
+      if (box) {
+        d.onclick = () => {
+          selected[active] = { sheet: s.key, col: c, row: r, height: selected[active].height || 120 };
+          save();
+        };
+        cellEls.push({ el: d, key: s.key, r, c });
+      }
+      wrap.appendChild(d);
+      if (box) {
+        const l = document.createElement('div');
+        l.className = 'label';
+        l.textContent = `${r},${c}`;
+        l.style.cssText = `left:${c*cw+2}px;top:${r*ch+2}px;`;
+        wrap.appendChild(l);
+      }
+    }
+  }
+  out.appendChild(wrap);
+}
+
+function highlightCells() {
+  const p = selected[active];
+  for (const item of cellEls) {
+    item.el.classList.toggle('selected', item.key === p.sheet && item.r === p.row && item.c === p.col);
+  }
+}
+
+function renderPreview() {
+  const prev = document.getElementById('preview');
+  prev.innerHTML = '';
+  for (const st of STATIONS) {
+    const p = selected[st.type];
+    const s = SHEETS.find(x => x.key === p.sheet);
+    if (!s) continue;
+    const box = PROP_BOXES[p.sheet][p.row + ',' + p.col];
+    if (!box) continue;
+    const h = p.height || 120, w = h * box[2] / box[3];
+    const img = document.querySelector(`.sheet img[src="${s.file}"]`);
+    if (!img || !img.complete || !img.naturalWidth) continue;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'prop';
+    canvas.width = Math.round(w); canvas.height = Math.round(h);
+    const cx = canvas.getContext('2d');
+    cx.imageSmoothingEnabled = false;
+    cx.drawImage(img, p.col * s.cw + box[0], p.row * s.ch + box[1], box[2], box[3], 0, 0, canvas.width, canvas.height);
+    canvas.style.left = st.x + 'px';
+    canvas.style.top = (st.y - h) + 'px';
+    prev.appendChild(canvas);
+    const tag = document.createElement('div');
+    tag.className = 'tag';
+    tag.textContent = st.name;
+    tag.style.left = st.x + 'px';
+    tag.style.top = (st.y - h - 16) + 'px';
+    prev.appendChild(tag);
+  }
+}
+
+renderBar();
+highlightCells();
+window.addEventListener('load', renderPreview);
+window.addEventListener('storage', e => {
+  if (e.key === 'stationProps') {
+    try {
+      const saved = JSON.parse(e.newValue || '{}');
+      if (saved._v === 3) { selected = Object.assign({}, DEFAULTS, saved); }
+    } catch (err) {}
+    renderBar(); renderPreview(); highlightCells();
+  }
+});
+</script>
+</body>
+</html>

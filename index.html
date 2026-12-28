@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=1010">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Isometric MMORPG</title>
+    <style>
+        body { background: #111; color: #fff; font-family: sans-serif; text-align: center; margin: 0; padding: 0; }
+        .screen { display: none; width: 1000px; height: 600px; margin: 20px auto; position: relative; background: #222; border: 4px solid #4e3b2b; }
+        .active { display: block; }
+        button { background: #cd9b1d; border: 2px solid #5c4033; color: #111; padding: 10px 20px; font-weight: bold; cursor: pointer; margin: 5px; }
+        button:hover { background: #e6b833; }
+        input { padding: 8px; width: 220px; margin: 5px; }
+        .creator-ui { margin-top: 10px; }
+        canvas { touch-action: manipulation; }
+        #creatorCanvas {
+    touch-action: none;
+    -ms-touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+    </style>
+</head>
+<body>
+
+    <!-- SCREEN 1: START SCREEN -->
+    <div id="startScreen" class="screen active">
+        <h1>LEGENDS OF ISOMETRIA</h1>
+        <p>A Massive 2D MMORPG World</p>
+        <br><br>
+        <button onclick="showScreen('loginScreen')">Play Game</button>
+    </div>
+    
+
+    <!-- SCREEN 2: LOGIN SCREEN -->
+    <div id="loginScreen" class="screen">
+        <h2>Login</h2>
+        <input type="text" id="loginUser" placeholder="Username"><br>
+        <input type="password" id="loginPass" placeholder="Password"><br><br>
+        <button onclick="handleLogin()">Login</button><br><br>
+        <p>Don't have an account?</p>
+        <button onclick="showScreen('signupScreen')">Sign Up</button>
+    </div>
+
+    <!-- SCREEN 3: SIGN UP SCREEN -->
+    <div id="signupScreen" class="screen">
+        <h2>Create Account</h2>
+        <input type="text" id="signupUser" placeholder="Choose Username"><br>
+        <input type="password" id="signupPass" placeholder="Choose Password"><br><br>
+        <button onclick="handleSignup()">Sign Up & Create Character</button><br><br>
+        <button onclick="showScreen('loginScreen')">Back to Login</button>
+    </div>
+
+    <!-- SCREEN 4: CHARACTER CREATION & DRAWING STUDIO -->
+    <div id="creatorScreen" class="screen">
+        <h2>Character Customization Studio</h2>
+        <h3 id="directionHeader" style="color: #cd9b1d; margin-bottom: 2px;">Facing Down</h3>
+        <p id="frameInstruction" style="margin-top: 2px;">Frame 1 of 2</p>
+        
+        <div style="position: relative; width: 400px; height: 400px; margin: 0 auto;">
+            <canvas id="creatorCanvas" width="400" height="400" style="border:2px solid #cd9b1d; background: #333; cursor: crosshair; width: 400px; height: 400px;"></canvas>
+        </div>
+
+        <div class="creator-ui">
+            <label>Color: <input type="color" id="brushColorPicker" value="#ffffff" onchange="setBrushColor(this.value)"></label>
+            <button onclick="setBrush()">Brush</button>
+            <button onclick="setFillTool()">Paint Bucket (Fill)</button>
+            <button onclick="setEraser()">Eraser</button>
+            <!-- Undo & Redo Buttons -->
+            <button onclick="undoAction()" style="background: #4466aa; color: #fff;">Undo</button>
+            <button onclick="redoAction()" style="background: #4466aa; color: #fff;">Redo</button>
+            <br><br>
+            <button onclick="nextDrawingFrame()" style="font-size: 16px; padding: 10px 25px;">Next Frame &rarr;</button>
+            <button onclick="useDefaultSkin()" style="background: #44aa44; color: #fff;">Use Default Skin (Skip)</button>
+        </div>
+    </div>
+
+    <!-- SCREEN 5: ACTUAL GAME CANVAS -->
+    <div id="gameScreen" class="screen">
+        <canvas id="gameCanvas" width="1000" height="600"></canvas>
+
+        <!-- Crafting Panel Popup (Moved inside #gameScreen so it displays properly) -->
+        <div id="craftingPanel" style="display: none; position: absolute; top: 150px; left: 300px; width: 250px; background: #2d1e12; border: 3px solid #cd9b1d; padding: 15px; text-align: center; z-index: 9999;">
+            <h3 style="color: #cd9b1d; margin-top: 0;">Crafting Bench</h3>
+            <p style="color: #fff;">Requirements: 3 Logs</p>
+            <button onclick="craftWoodenSword()" style="background: #cd9b1d; border: 2px solid #5c4033; padding: 8px 15px; font-weight: bold; cursor: pointer;">Craft Wooden Sword</button>
+            <br><br>
+            <button onclick="toggleCraftingPanel()" style="background: #aa4444; color: #fff; border: 1px solid #331111; padding: 5px 10px; cursor: pointer;">Close</button>
+        </div>
+    </div>
+
+    <!-- SCREEN 6: WEAPON DRAWING STUDIO -->
+    <div id="weaponStudioScreen" class="screen">
+        <h2>Forge Drawing Studio</h2>
+        <p>Draw with the materials in your inventory (Wood, Copper, Iron, Mithril); the materials you paint with set your gear's strength. Then classify it as a weapon, helmet, chest armor, or pants armor.</p>
+        
+        <!-- Clean Centered Ink Meter -->
+        <div style="width: 200px; margin: 10px auto; background: #1d130c; border: 2px solid #5c4033; height: 18px; position: relative; border-radius: 4px;">
+            <div id="inkBar" style="width: 100%; height: 100%; background: #cd9b1d; transition: width 0.1s; border-radius: 2px;"></div>
+            <span id="inkText" style="position: absolute; width: 100%; top: 0; font-size: 11px; color: #fff; font-weight: bold; text-shadow: 1px 1px #000; line-height: 18px;">Ink: 300 / 300</span>
+        </div>
+
+        <!-- Canvas Container with Separated Guide & Drawing Layers -->
+        <div style="position: relative; width: 200px; height: 200px; margin: 0 auto;">
+            <!-- Layer 1: Background Guide Canvas (Eraser cannot touch this) -->
+            <canvas id="guideCanvas" width="200" height="200" style="position: absolute; left: 0; top: 0; border:2px solid #cd9b1d; background: #333; width: 200px; height: 200px; pointer-events: none;"></canvas>
+            
+            <!-- Layer 2: Transparent Drawing Canvas (Where you draw and erase) -->
+            <canvas id="weaponStudioCanvas" width="200" height="200" style="position: absolute; left: 0; top: 0; border:2px solid transparent; background: transparent; cursor: crosshair; width: 200px; height: 200px;"></canvas>
+        </div>
+
+        <div class="creator-ui" style="margin-top: 10px;">
+            <label style="color: #cd9b1d; font-size: 12px; font-weight: bold;">Wood Tone: 
+                <select id="woodColorSelect" onchange="setWeaponBrushColor(this.value)" style="background: #2d1e12; color: #fff; border: 1px solid #5c4033; padding: 4px;">
+                    <option value="#8B4513">Dark Oak (#8B4513)</option>
+                    <option value="#A0522D" selected>Standard Wood (#A0522D)</option>
+                    <option value="#D2B48C">Light Pine (#D2B48C)</option>
+                    <option value="#5C4033">Deep Mahogany (#5C4033)</option>
+                </select>
+            </label>
+            <br>
+            <button onclick="setWeaponPen()">Pen</button>
+            <button onclick="setWeaponEraser()">Eraser</button>
+            <button onclick="undoWeaponAction()" style="background: #4466aa; color: #fff;">Undo</button>
+            <button onclick="redoWeaponAction()" style="background: #4466aa; color: #fff;">Redo</button>
+            <br><br>
+            <button onclick="saveCustomWeapon()" style="font-size: 15px; padding: 8px 20px; background: #44aa44; color: #fff; font-weight: bold;">Save & Finish Weapon</button>
+        </div>
+    </div>
+
+    <!-- Script Files -->
+    <!-- Scripts at the bottom of body -->
+    <script src="creator.js?v=32"></script>
+    <script src="tiles.js?v=32"></script>
+    <script src="game.js?v=32"></script>
+    <script src="caves.js?v=32"></script>
+    <script src="dungeon_decor.js?v=32"></script>
+    <script src="net.js?v=32"></script>
+    <script src="mobile.js?v=32"></script>
+</body>
+</html>
