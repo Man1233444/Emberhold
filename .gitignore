@@ -1,0 +1,13 @@
+# Dependencies and large asset archives (not needed to run the game)
+node_modules/
+*.zip
+*.rar
+*.deb
+
+# Server data: accounts and the live shared world state
+accounts.json
+world.json
+
+# Misc
+*.log
+.DS_Store
