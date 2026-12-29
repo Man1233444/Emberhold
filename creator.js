@@ -78,41 +78,6 @@ function handleSignup() {
     initCharacterCreator();
 }
 
-// Move the same account between devices without a server: copy a save code
-// on one device and load it on the other (contains accounts + characters).
-function exportSaveCode() {
-    const db = JSON.parse(localStorage.getItem('mmorpg_users') || '{}');
-    const box = document.getElementById('saveCodeBox');
-    if (!box) return;
-    if (!Object.keys(db).length) return alert("No saved accounts on this device yet.");
-    const bytes = new TextEncoder().encode(JSON.stringify(db));
-    let binary = '';
-    for (const b of bytes) binary += String.fromCharCode(b);
-    box.value = btoa(binary);
-    box.select();
-    alert("Copy the code in the box, then paste it on your other device and click Load Save Code.");
-}
-
-function importSaveCode() {
-    const box = document.getElementById('saveCodeBox');
-    if (!box) return;
-    let db;
-    try {
-        const binary = atob(box.value.trim().replace(/\s+/g, ''));
-        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-        db = JSON.parse(new TextDecoder().decode(bytes));
-    } catch (e) {
-        return alert("That save code is invalid. Copy the whole code carefully.");
-    }
-    const valid = db && typeof db === 'object' && !Array.isArray(db) &&
-        Object.values(db).every(a => a && (typeof a === 'string' || typeof a.password === 'string'));
-    if (!valid) return alert("That does not look like a game save code.");
-    const current = JSON.parse(localStorage.getItem('mmorpg_users') || '{}');
-    Object.assign(current, db);
-    localStorage.setItem('mmorpg_users', JSON.stringify(current));
-    alert("Loaded " + Object.keys(db).length + " account(s). Log in with the same username and password.");
-}
-
 // Studio State (pixel editor: one canvas pixel = one sprite pixel)
 let creatorCanvas, creatorCtx;
 let brushColor = '#ffffff';

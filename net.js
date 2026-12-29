@@ -3,8 +3,10 @@ const others = new Map(); // id -> player
 if (location.protocol.startsWith('http')) startOnline();
 
 function startOnline() {
-    // Offline mode by default: accounts and progress save in this browser.
-    // To play online, open a local server (localhost:3000) or add ?server=wss://your-host
+    // Everyone opens the same shared server, so usernames, stats, gear and bank
+    // are shared across computer and phone. Override with ?server=wss://your-host
+    // If the server can't be reached, fall back to offline single-player mode.
+    const DEFAULT_SERVER = 'wss://7bcf9dc110f0b677-184-183-252-234.serveousercontent.com';
     const local = {
         getUsersFromStorage, saveUsersToStorage, handleLogin, handleSignup
     };
@@ -20,8 +22,9 @@ function startOnline() {
 
     const customServer = new URLSearchParams(location.search).get('server');
     const localHosts = ['localhost:3000', '127.0.0.1:3000', 'localhost'];
-    if (!customServer && !localHosts.includes(location.host)) { useOfflineMode(); return; }
-    const url = customServer || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+    const url = customServer || (localHosts.includes(location.host)
+        ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
+        : DEFAULT_SERVER);
     let socket;
     try { socket = new WebSocket(url); }
     catch (e) { useOfflineMode(); return; }
