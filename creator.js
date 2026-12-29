@@ -31,6 +31,12 @@ function handleLogin() {
 
     let userDb = getUsersFromStorage();
 
+    // Allow logging in with either the username or the Gmail/email used at signup.
+    const emailMatch = user.includes('@')
+        ? Object.entries(userDb).find(([, a]) => a && a.email && a.email.toLowerCase() === user.toLowerCase())
+        : null;
+    if (emailMatch) user = emailMatch[0];
+
     // Convert old-style accounts (plain password string) so their skin can be saved
     if (typeof userDb[user] === 'string') {
         userDb[user] = { password: userDb[user], spriteData: null };
@@ -50,16 +56,22 @@ function handleLogin() {
         }
     } 
     else {
-        alert("Invalid username or password.");
+        alert("Invalid username/email or password.");
     }
 }
 
 function handleSignup() {
     let user = document.getElementById('signupUser').value.trim();
     let pass = document.getElementById('signupPass').value.trim();
+    let emailEl = document.getElementById('signupEmail');
+    let email = emailEl ? emailEl.value.trim().toLowerCase() : '';
 
     if (!user || !pass) {
         alert("Please enter a username and password.");
+        return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        alert("Please enter a valid Gmail/email address, or leave it blank.");
         return;
     }
 
@@ -69,8 +81,12 @@ function handleSignup() {
         alert("This username is already taken! Please choose another one.");
         return;
     }
+    if (email && Object.values(userDb).some(a => a && a.email && a.email.toLowerCase() === email)) {
+        alert("That email already has an account. Log in with it instead.");
+        return;
+    }
 
-    userDb[user] = { password: pass, spriteData: null };
+    userDb[user] = { password: pass, email, spriteData: null };
     saveUsersToStorage(userDb);
 
     activeUsername = user;

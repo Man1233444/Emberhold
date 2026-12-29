@@ -7,7 +7,7 @@ function startOnline() {
     // so players only need one link and no setup. Override with ?server=wss://...
     // If the server can't be reached, fall back to offline single-player mode.
     // When your server address changes, update DEFAULT_SERVER here and push net.js.
-    const DEFAULT_SERVER = 'wss://ab0e374c5393e4.app.lhr.life';
+    const DEFAULT_SERVER = 'wss://ovjnk-2600-8805-d281-a00-e888-eaff-fefc-3ec6.free.pinggy.net';
     const customServer = new URLSearchParams(location.search).get('server');
     const localHosts = ['localhost:3000', '127.0.0.1:3000', 'localhost'];
     const url = customServer || (localHosts.includes(location.host)
@@ -43,7 +43,13 @@ function startOnline() {
 
     const submit = (type, prefix) => () => {
         if (socket.readyState !== 1) return alert('Not connected to the game server.');
-        send({ type, name: document.getElementById(prefix + 'User').value.trim(), password: document.getElementById(prefix + 'Pass').value });
+        const msg = { type, name: document.getElementById(prefix + 'User').value.trim(),
+            password: document.getElementById(prefix + 'Pass').value };
+        if (type === 'signup') {
+            const emailEl = document.getElementById('signupEmail');
+            if (emailEl) msg.email = emailEl.value.trim();
+        }
+        send(msg);
     };
     window.handleLogin = submit('login', 'login');
     window.handleSignup = submit('signup', 'signup');
