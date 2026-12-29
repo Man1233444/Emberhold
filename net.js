@@ -6,7 +6,7 @@ function startOnline() {
     // Everyone opens the same shared server, so usernames, stats, gear and bank
     // are shared across computer and phone. Override with ?server=wss://your-host
     // If the server can't be reached, fall back to offline single-player mode.
-    const DEFAULT_SERVER = 'wss://7bcf9dc110f0b677-184-183-252-234.serveousercontent.com';
+    const DEFAULT_SERVER = 'wss://isometric-mmo.serveousercontent.com';
     const local = {
         getUsersFromStorage, saveUsersToStorage, handleLogin, handleSignup
     };
