@@ -3,20 +3,8 @@ const others = new Map(); // id -> player
 if (location.protocol.startsWith('http')) startOnline();
 
 function startOnline() {
-    // Everyone opening the site connects to this shared server automatically,
-    // so players only need one link and no setup. Override with ?server=wss://...
-    // If the server can't be reached, fall back to offline single-player mode.
-    // When your server address changes, update DEFAULT_SERVER here and push net.js.
-    const DEFAULT_SERVER = 'wss://ovjnk-2600-8805-d281-a00-e888-eaff-fefc-3ec6.free.pinggy.net';
-    const customServer = new URLSearchParams(location.search).get('server');
-    const localHosts = ['localhost:3000', '127.0.0.1:3000', 'localhost'];
-    const url = customServer || (localHosts.includes(location.host)
-        ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
-        : DEFAULT_SERVER);
-    let socket;
-    try { socket = new WebSocket(url); }
-    catch (e) { useOfflineMode(); return; }
-
+    // Offline mode by default: accounts and progress save in this browser.
+    // To play online, open a local server (localhost:3000) or add ?server=wss://your-host
     const local = {
         getUsersFromStorage, saveUsersToStorage, handleLogin, handleSignup
     };
@@ -29,6 +17,14 @@ function startOnline() {
         // Null hooks let the game handle its own respawns and skip network updates.
         sendWorldMobs = sendWorldNodes = sendWorldHit = sendWorldRespawn = null;
     }
+
+    const customServer = new URLSearchParams(location.search).get('server');
+    const localHosts = ['localhost:3000', '127.0.0.1:3000', 'localhost'];
+    if (!customServer && !localHosts.includes(location.host)) { useOfflineMode(); return; }
+    const url = customServer || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+    let socket;
+    try { socket = new WebSocket(url); }
+    catch (e) { useOfflineMode(); return; }
 
     const send = (msg) => socket.readyState === 1 && socket.send(JSON.stringify(msg));
     let record = null, lastSaved = '', sentLook = '';
@@ -43,13 +39,7 @@ function startOnline() {
 
     const submit = (type, prefix) => () => {
         if (socket.readyState !== 1) return alert('Not connected to the game server.');
-        const msg = { type, name: document.getElementById(prefix + 'User').value.trim(),
-            password: document.getElementById(prefix + 'Pass').value };
-        if (type === 'signup') {
-            const emailEl = document.getElementById('signupEmail');
-            if (emailEl) msg.email = emailEl.value.trim();
-        }
-        send(msg);
+        send({ type, name: document.getElementById(prefix + 'User').value.trim(), password: document.getElementById(prefix + 'Pass').value });
     };
     window.handleLogin = submit('login', 'login');
     window.handleSignup = submit('signup', 'signup');

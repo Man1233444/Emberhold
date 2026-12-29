@@ -54,53 +54,28 @@ const publicMob = (m, now = Date.now()) => ({ x: num(m.x), y: num(m.y), hp: num(
     row: Number.isFinite(m.row) ? m.row : 2 });
 const publicMobs = () => Object.fromEntries(Object.entries(world.mobs).map(([id, m]) => [id, publicMob(m)]));
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-function accountByEmail(email) {
-    if (typeof email !== 'string') return null;
-    const target = email.trim().toLowerCase();
-    return Object.entries(accounts).find(([, a]) => a.email && a.email.toLowerCase() === target) || null;
-}
-
 async function login(ws, msg) {
     const fail = (error) => send(ws, { type: 'error', error });
-    const name = typeof msg.name === 'string' ? msg.name.trim() : '';
-    const password = msg.password;
-    if (typeof password !== 'string' || password.length < 6 || password.length > 100)
-        return fail('Password: at least 6 characters.');
-
-    let key, account;
+    const { name, password } = msg;
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name) || typeof password !== 'string' || password.length < 6 || password.length > 100)
+        return fail('Name: 3-16 letters or numbers. Password: at least 6 characters.');
+    const key = 'u:' + name.toLowerCase();
+    let account = accounts[key];
     if (msg.type === 'signup') {
-        if (!/^[A-Za-z0-9_]{3,16}$/.test(name))
-            return fail('Name: 3-16 letters or numbers.');
-        key = 'u:' + name.toLowerCase();
-        if (accounts[key]) return fail('That name is taken.');
-        let email = '';
-        if (msg.email !== undefined && msg.email !== null && String(msg.email).trim() !== '') {
-            email = String(msg.email).trim().toLowerCase();
-            if (email.length > 254 || !EMAIL_RE.test(email)) return fail('Please enter a valid Gmail/email address.');
-            if (accountByEmail(email)) return fail('That email already has an account. Log in with it instead.');
-        }
+        if (account) return fail('That name is taken.');
         const salt = crypto.randomBytes(16).toString('hex');
         const hash = (await scrypt(password, salt, 64)).toString('hex');
-        account = accounts[key] = { name, salt, hash, email, data: { spriteData: null } };
+        if (accounts[key]) return fail('That name is taken.');
+        account = accounts[key] = { name, salt, hash, data: { spriteData: null } };
         dirty = true;
     } else {
-        // Players can log in with their username OR their Gmail/email from any device.
-        const byEmail = name.includes('@') ? accountByEmail(name) : null;
-        if (byEmail) [key, account] = byEmail;
-        else {
-            key = 'u:' + name.toLowerCase();
-            account = accounts[key];
-        }
-        if (!account || !account.salt) return fail('Wrong username/email or password.');
-        const hash = await scrypt(password, account.salt, 64);
-        if (!hash || !account.hash || !crypto.timingSafeEqual(hash, Buffer.from(account.hash, 'hex')))
-            return fail('Wrong username/email or password.');
+        const hash = account && await scrypt(password, account.salt, 64);
+        if (!hash || !crypto.timingSafeEqual(hash, Buffer.from(account.hash, 'hex'))) return fail('Wrong username or password.');
     }
     if ([...online.values()].some(p => p.key === key)) return fail('That account is already playing.');
     const id = crypto.randomUUID();
     online.set(ws, { key, id, name: account.name });
-    send(ws, { type: 'welcome', name: account.name, email: account.email || '', data: account.data,
+    send(ws, { type: 'welcome', name: account.name, data: account.data,
         world: { seed: world.seed, yourId: id, nodes: world.nodes, mobs: publicMobs() } });
     for (const [other, p] of online) if (other !== ws && p.state) send(ws, { type: 'player', ...p.state });
 }

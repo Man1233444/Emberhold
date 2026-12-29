@@ -37,19 +37,25 @@
     <!-- SCREEN 2: LOGIN SCREEN -->
     <div id="loginScreen" class="screen">
         <h2>Login</h2>
-        <input type="text" id="loginUser" placeholder="Username or Gmail"><br>
+        <input type="text" id="loginUser" placeholder="Username"><br>
         <input type="password" id="loginPass" placeholder="Password"><br><br>
         <button onclick="handleLogin()">Login</button><br><br>
         <p>Don't have an account?</p>
         <button onclick="showScreen('signupScreen')">Sign Up</button>
+        <details style="margin-top:18px; max-width:420px; text-align:left;">
+            <summary>Play the same account on phone / computer</summary>
+            <p>Saves stay in each browser. Copy your code here, then paste it on your other device.</p>
+            <button onclick="exportSaveCode()">Show My Save Code</button>
+            <button onclick="importSaveCode()">Load Save Code</button><br><br>
+            <textarea id="saveCodeBox" rows="4" style="width:100%;" placeholder="Save code appears here, or paste a code to load"></textarea>
+        </details>
     </div>
 
     <!-- SCREEN 3: SIGN UP SCREEN -->
     <div id="signupScreen" class="screen">
         <h2>Create Account</h2>
         <input type="text" id="signupUser" placeholder="Choose Username"><br>
-        <input type="password" id="signupPass" placeholder="Choose Password"><br>
-        <input type="email" id="signupEmail" placeholder="Gmail (optional - use it to log in on any device)"><br><br>
+        <input type="password" id="signupPass" placeholder="Choose Password"><br><br>
         <button onclick="handleSignup()">Sign Up & Create Character</button><br><br>
         <button onclick="showScreen('loginScreen')">Back to Login</button>
     </div>
@@ -133,12 +139,12 @@
 
     <!-- Script Files -->
     <!-- Scripts at the bottom of body -->
-    <script src="creator.js?v=35"></script>
-    <script src="tiles.js?v=35"></script>
-    <script src="game.js?v=35"></script>
-    <script src="caves.js?v=35"></script>
-    <script src="dungeon_decor.js?v=35"></script>
-    <script src="net.js?v=35"></script>
-    <script src="mobile.js?v=35"></script>
+    <script src="creator.js?v=36"></script>
+    <script src="tiles.js?v=36"></script>
+    <script src="game.js?v=36"></script>
+    <script src="caves.js?v=36"></script>
+    <script src="dungeon_decor.js?v=36"></script>
+    <script src="net.js?v=36"></script>
+    <script src="mobile.js?v=36"></script>
 </body>
 </html>

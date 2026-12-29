@@ -31,12 +31,6 @@ function handleLogin() {
 
     let userDb = getUsersFromStorage();
 
-    // Allow logging in with either the username or the Gmail/email used at signup.
-    const emailMatch = user.includes('@')
-        ? Object.entries(userDb).find(([, a]) => a && a.email && a.email.toLowerCase() === user.toLowerCase())
-        : null;
-    if (emailMatch) user = emailMatch[0];
-
     // Convert old-style accounts (plain password string) so their skin can be saved
     if (typeof userDb[user] === 'string') {
         userDb[user] = { password: userDb[user], spriteData: null };
@@ -56,22 +50,15 @@ function handleLogin() {
         }
     } 
     else {
-        alert("Invalid username/email or password.");
+        alert("Invalid username or password.");
     }
 }
 
 function handleSignup() {
     let user = document.getElementById('signupUser').value.trim();
     let pass = document.getElementById('signupPass').value.trim();
-    let emailEl = document.getElementById('signupEmail');
-    let email = emailEl ? emailEl.value.trim().toLowerCase() : '';
-
     if (!user || !pass) {
         alert("Please enter a username and password.");
-        return;
-    }
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        alert("Please enter a valid Gmail/email address, or leave it blank.");
         return;
     }
 
@@ -81,18 +68,49 @@ function handleSignup() {
         alert("This username is already taken! Please choose another one.");
         return;
     }
-    if (email && Object.values(userDb).some(a => a && a.email && a.email.toLowerCase() === email)) {
-        alert("That email already has an account. Log in with it instead.");
-        return;
-    }
 
-    userDb[user] = { password: pass, email, spriteData: null };
+    userDb[user] = { password: pass, spriteData: null };
     saveUsersToStorage(userDb);
 
     activeUsername = user;
     alert("Account created successfully! Let's create your custom character.");
     showScreen('creatorScreen');
     initCharacterCreator();
+}
+
+// Move the same account between devices without a server: copy a save code
+// on one device and load it on the other (contains accounts + characters).
+function exportSaveCode() {
+    const db = JSON.parse(localStorage.getItem('mmorpg_users') || '{}');
+    const box = document.getElementById('saveCodeBox');
+    if (!box) return;
+    if (!Object.keys(db).length) return alert("No saved accounts on this device yet.");
+    const bytes = new TextEncoder().encode(JSON.stringify(db));
+    let binary = '';
+    for (const b of bytes) binary += String.fromCharCode(b);
+    box.value = btoa(binary);
+    box.select();
+    alert("Copy the code in the box, then paste it on your other device and click Load Save Code.");
+}
+
+function importSaveCode() {
+    const box = document.getElementById('saveCodeBox');
+    if (!box) return;
+    let db;
+    try {
+        const binary = atob(box.value.trim().replace(/\s+/g, ''));
+        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+        db = JSON.parse(new TextDecoder().decode(bytes));
+    } catch (e) {
+        return alert("That save code is invalid. Copy the whole code carefully.");
+    }
+    const valid = db && typeof db === 'object' && !Array.isArray(db) &&
+        Object.values(db).every(a => a && (typeof a === 'string' || typeof a.password === 'string'));
+    if (!valid) return alert("That does not look like a game save code.");
+    const current = JSON.parse(localStorage.getItem('mmorpg_users') || '{}');
+    Object.assign(current, db);
+    localStorage.setItem('mmorpg_users', JSON.stringify(current));
+    alert("Loaded " + Object.keys(db).length + " account(s). Log in with the same username and password.");
 }
 
 // Studio State (pixel editor: one canvas pixel = one sprite pixel)
