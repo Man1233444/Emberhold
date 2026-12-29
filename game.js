@@ -623,6 +623,7 @@ if (!ctx) {
     let worldEndY = cameraY + GAME_VIEW_HEIGHT + TILE_H;
 
     const oreFloorTiles = [];
+    const mazeTiles = (!builtDungeon && !builtCave) ? getOverworldMaze() : null;
     if (drawCaveGround(cameraX, cameraY)) {
         // cave floor and lava are drawn
     } else if (builtDungeon) {
@@ -636,7 +637,7 @@ if (!ctx) {
             if (c.x < cameraX - TILE_W || c.x > cameraX + GAME_VIEW_WIDTH + TILE_W
                 || c.y < cameraY - TILE_H || c.y > cameraY + GAME_VIEW_HEIGHT + TILE_H) continue;
             drawDungeonFloorTile(builtDungeon, gx, gy, screenX, screenY);
-            const oreRock = activeRocks.find(r => !r.exit && !r.entrance &&
+            const oreRock = activeRocks.find(r => !r.exit && !r.entrance && !r.descend &&
                 Math.abs(c.x - r.x) / (TILE_W / 2) + Math.abs(c.y - r.y) / (TILE_H / 2) <= 1);
             if (oreRock) oreFloorTiles.push({ rock: oreRock, screenX, screenY });
         }
@@ -666,6 +667,8 @@ if (!ctx) {
                 }
             }
         }
+        if (mazeTiles && dungeonFloorImg.complete && dungeonFloorImg.naturalWidth)
+            drawOverworldMazeGround(cameraX, cameraY, mazeTiles);
     }
     for (const o of oreFloorTiles) drawOreFloorTile(o.rock, o.screenX, o.screenY);
 
@@ -699,7 +702,7 @@ const aim = navAim();
             }
         }
 
-        // Tents and the campfire are solid: block stepping into their footprint,
+        // Tents and the Chef's House are solid: block stepping into their footprint,
         // while leaving the spot in front of each station reachable for its menu.
         let blockedByStation = false;
         for (const st of STATIONS) {
@@ -812,7 +815,11 @@ const aim = navAim();
         for (const w of visibleDungeonWalls(cameraX, cameraY)) renderQueue.push({ type: 'dungeonwall', ySortValue: w.ySort, data: w });
         const exit = builtDungeon.spots.find(s => s.exit);
         if (exit) renderQueue.push({ type: 'dungeonexit', ySortValue: exit.y, data: exit });
+        for (const s of builtDungeon.spots) if (s.descend)
+            renderQueue.push({ type: 'descend', ySortValue: s.y, data: s });
     } else {
+        if (typeof queueOverworldMazeWalls === 'function' && mazeTiles)
+            queueOverworldMazeWalls(renderQueue, cameraX, cameraY, mazeTiles, getDungeons());
         for (const d of getDungeons()) {
             if (d.x >= cameraX - 160 && d.x <= cameraX + GAME_VIEW_WIDTH + 160
                 && d.y >= cameraY - 220 && d.y <= cameraY + GAME_VIEW_HEIGHT + 160) {
@@ -953,6 +960,9 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
         }
         else if (renderQueue[i].type === 'dungeonexit') {
             drawDungeonExit(renderQueue[i].data, cameraX, cameraY);
+        }
+        else if (renderQueue[i].type === 'descend') {
+            drawDungeonDescend(renderQueue[i].data, cameraX, cameraY);
         }
     else {
         let t = renderQueue[i].data;
@@ -1306,7 +1316,7 @@ function loadProgress() {
         if (data.economy !== 2) { perks = {}; coins = 0; }   // fresh start for the new prices
         applyPerks();
         bank = data.bank || [];
-        if (data.quest && data.quest.list === 2) quest = data.quest;   // old quest lists start over
+        if (data.quest && data.quest.list === 3) quest = data.quest;   // old quest lists start over
     }
     setInterval(saveProgress, 2000);
 }
@@ -1389,8 +1399,8 @@ targetSlime = getActiveSlimes().find(s => s.hp > 0 && Math.hypot(x - s.x, y - (s
 
     const rock = getActiveRocks().find(r => !r.respawn && Math.hypot(x - r.x, y - r.y) <= 45);
     if (rock) {
-        const need = rock.exit ? 0 : MATERIALS[rock.ore].mine;
-        if (rock.inside && !rock.exit && levelOf('mining') < need) return showMessage(`You need Mining level ${need} for ${rock.ore}`);
+        const need = (rock.exit || rock.descend) ? 0 : MATERIALS[rock.ore].mine;
+        if (rock.inside && !rock.exit && !rock.descend && levelOf('mining') < need) return showMessage(`You need Mining level ${need} for ${rock.ore}`);
         targetRock = rock;
         targetX = rock.x;
         targetY = rock.y + 30;
@@ -1449,7 +1459,11 @@ function updateActions() {
     if (targetRock && targetRock.exit && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         if (builtCave) leaveCave(); else leaveDungeon();
     }
-    if (targetRock && !targetRock.exit && !targetRock.entrance && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
+    if (targetRock && targetRock.descend && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
+        descendDungeon();
+    }
+    if (targetRock && !targetRock.exit && !targetRock.entrance && !targetRock.descend
+        && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         currentDirection = 3;
         if (++mineTimer < Math.max(40, 90 - levelOf('mining')) * (perks.miner ? 0.7 : 1)) return;
         mineTimer = 0;
@@ -1527,11 +1541,32 @@ function drawDungeonExit(spot, cameraX, cameraY) {
     poly(0.685, 0.70, 12, 62, '#3d2616');
     poly(0.60, 0.64, 38, 43, '#f5c96b');       // brass knob
     const [lx, ly] = pt(0.5, 6);
+    const label = builtDungeon && builtDungeon.level > 1 ? 'Up' : 'Exit';
     ctx.font = 'bold 11px sans-serif';
     ctx.fillStyle = '#000';
-    ctx.fillText('Exit', lx - ctx.measureText('Exit').width / 2 + 1, ly - 9);
+    ctx.fillText(label, lx - ctx.measureText(label).width / 2 + 1, ly - 9);
     ctx.fillStyle = '#ffeeb0';
-    ctx.fillText('Exit', lx - ctx.measureText('Exit').width / 2, ly - 10);
+    ctx.fillText(label, lx - ctx.measureText(label).width / 2, ly - 10);
+}
+
+// The Cave.png stairway that takes you one dungeon level deeper (up to 200).
+function drawDungeonDescend(spot, cameraX, cameraY) {
+    const x = spot.x - cameraX, y = spot.y - cameraY;
+    if (typeof caveArt !== 'undefined' && caveArt.door && caveArt.door.complete && caveArt.door.naturalWidth) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(caveArt.door, x - 64, y - 32, 128, 64);
+    } else {
+        ctx.fillStyle = '#1a1410';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 44, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    const label = `Level ${spot.level} ↓`;
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillStyle = '#000';
+    ctx.fillText(label, x - ctx.measureText(label).width / 2 + 1, y - 38);
+    ctx.fillStyle = '#ffcc66';
+    ctx.fillText(label, x - ctx.measureText(label).width / 2, y - 39);
 }
 
 // Back walls of each room, drawn in y-order so players and skeletons pass in front of them.
@@ -1581,6 +1616,7 @@ function drawOreFloorTile(rock, sx, sy) {
 }
 
 function drawRockLabel(rock, cameraX, cameraY) {
+    if (rock.descend) return;
     const x = rock.x - cameraX, y = rock.y - cameraY;
     if (rock.exit || Math.hypot(mouse.x - x, mouse.y - y) <= 45) {
         ctx.fillStyle = '#fff';
@@ -1669,7 +1705,7 @@ const STATIONS = [
     { type: 'forge', name: 'Forge', x: 11780, y: 11880, color: '#d2501e' },
     { type: 'bank',  name: 'Bank',  x: 12220, y: 11880, color: '#8a6d2f' },
     { type: 'shop',  name: 'Shop',  x: 11780, y: 12160, color: '#3f7a4a' },
-    { type: 'fire',  name: 'Campfire', x: 12220, y: 12160, color: '#e88a1a' },
+    { type: 'fire',  name: "Chef's House", x: 12220, y: 12160, color: '#e88a1a' },
     { type: 'quest', name: 'Village Elder (quests)', x: 12000, y: 12250, color: '#7a4fa0' }
 ];
 // Eating fish (and bread) restores HP directly; there is no hunger meter.
@@ -1830,7 +1866,7 @@ return;
     } else if (type === 'quest') {
         openQuest();
     } else if (type === 'fire') {
-        openMenu('Campfire', [['Cook all raw fish', () => {
+        openMenu("Chef's House", [['Cook all raw fish', () => {
             const i = inventory.findIndex(x => x && x.name === 'Raw Fish');
             if (i === -1) return showMessage('Catch some fish first');
             const count = inventory[i].count;
@@ -1857,26 +1893,48 @@ const QUESTS = [
     { text: 'Defeat 5 Slimes around town', kill: 'Slime', need: 5, reward: 25 },
     { text: 'Bring me 10 Logs', item: 'Logs', need: 10, reward: 30 },
     { text: 'Bring me 5 Copper Ore (mine in the Copper Halls near town)', item: 'Copper Ore', need: 5, reward: 60 },
-    { text: 'Bring me 3 Cooked Fish (fish at the coast, cook at the campfire)', item: 'Cooked Fish', need: 3, reward: 80 },
+    { text: "Bring me 3 Cooked Fish (fish at the coast, cook at the Chef's House)", item: 'Cooked Fish', need: 3, reward: 80 },
     { text: 'Defeat 5 Orcs, far out in the wilds', kill: 'Orc', need: 5, reward: 120 },
     { text: 'Bring me 5 Iron Ore (mine in the Iron Keeps further out)', item: 'Iron Ore', need: 5, reward: 160 },
-    { text: 'Defeat 3 Skeletons (they haunt the dungeons)', kill: 'Skeleton', need: 3, reward: 220 },
-    { text: 'Bring me 5 Mithril Ore (mine in the far Mithril Vaults)', item: 'Mithril Ore', need: 5, reward: 350 }
+    { text: 'Walk the dungeon maze and defeat 8 Skeletons', kill: 'Skeleton', need: 8, reward: 240 },
+    { text: 'Descend to Level 5 of any dungeon (use the Cave stairs inside)', depth: 5, need: 5, reward: 300 },
+    { text: 'Bring me 5 Mithril Ore (skeletons drop it in deeper levels)', item: 'Mithril Ore', need: 5, reward: 350 },
+    { text: 'Descend to Level 15 of any dungeon', depth: 15, need: 15, reward: 520 }
 ];
-let quest = { number: 0, active: false, kills: 0, list: 2 };
+let quest = { number: 0, active: false, kills: 0, deepest: 0, list: 3 };
 
 // After the story, the Elder hands out tasks forever, each round a bit bigger
 const TASKS = [
     ['kill', 'Slime', 8, 20], ['item', 'Logs', 15, 25], ['item', 'Copper Ore', 8, 45], ['kill', 'Orc', 6, 70],
-    ['item', 'Cooked Fish', 5, 50], ['item', 'Iron Ore', 8, 90], ['kill', 'Skeleton', 5, 130], ['item', 'Mithril Ore', 6, 180]
+    ['item', 'Cooked Fish', 5, 50], ['item', 'Iron Ore', 8, 90], ['kill', 'Skeleton', 8, 130],
+    ['item', 'Mithril Ore', 8, 180], ['depth', null, 10, 220]
 ];
 function questAt(number) {
     if (number < QUESTS.length) return QUESTS[number];
     const k = number - QUESTS.length, round = Math.floor(k / TASKS.length);
     const [type, target, amount, pay] = TASKS[k % TASKS.length];
+    const reward = Math.round(pay * (1 + Math.min(round, 12) * 0.15));
+    if (type === 'depth') {
+        const lvl = Math.min(MAX_DUNGEON_LEVEL, Math.round(amount + round * 8));
+        return { text: `Descend to Level ${lvl} of any dungeon`, depth: lvl, need: lvl, reward };
+    }
     const need = Math.min(60, Math.round(amount * (1 + round * 0.25)));
     const verb = type === 'kill' ? `Defeat ${need} ${target}s` : `Bring me ${need} ${target}`;
-    return { text: `Task ${number + 1}: ${verb}`, [type]: target, need, reward: Math.round(pay * (1 + Math.min(round, 12) * 0.15)) };
+    return { text: `Task ${number + 1}: ${verb}`, [type]: target, need, reward };
+}
+function questProgress(q) {
+    if (q.item) {
+        const i = inventory.findIndex(x => x && x.name === q.item);
+        return i === -1 ? 0 : inventory[i].count;
+    }
+    if (q.depth) return quest.deepest || 0;
+    return quest.kills;
+}
+function recordDungeonDepth(level) {
+    if (level > (quest.deepest || 0)) quest.deepest = level;
+    const q = questAt(quest.number);
+    if (quest.active && q.depth && quest.deepest < q.need)
+        showMessage(`Quest: reached dungeon Level ${quest.deepest}/${q.need}`);
 }
 
 function armorDefence() {
@@ -1885,7 +1943,7 @@ function armorDefence() {
 
 function onKill(monster) {
     const info = MONSTERS[monster.kind];
-    coins += Math.ceil(info.coins * (perks.fortune ? 1.5 : 1));
+    coins += Math.ceil((monster.coins || info.coins) * (perks.fortune ? 1.5 : 1));
     const dropName = monster.drop || info.drop;
     const dropCount = monster.dropCount || 1;
     addItemToInventory(dropName, dropCount);
@@ -1968,14 +2026,14 @@ function openQuest() {
         }]]);
     }
     const i = inventory.findIndex(x => x && x.name === q.item);
-    const have = q.item ? (i === -1 ? 0 : inventory[i].count) : quest.kills;
+    const have = questProgress(q);
     openMenu(`Elder: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, have < q.need ? [] : [['Claim reward', () => {
         if (q.item) {
             inventory[i].count -= q.need;
             if (!inventory[i].count) inventory[i] = null;
         }
         coins += q.reward;
-        quest = { number: quest.number + 1, active: false, kills: 0, list: 2 };
+        quest = { number: quest.number + 1, active: false, kills: 0, deepest: quest.deepest || 0, list: 3 };
         showMessage(`Quest complete! +${q.reward} coins`);
         openQuest();
     }]]);
@@ -2081,7 +2139,7 @@ function drawNight(cameraX, cameraY) {
     night.clearRect(0, 0, 800, 600);
     night.fillStyle = `rgba(8, 12, 45, ${dark})`;
     night.fillRect(0, 0, 800, 600);
-    // cut holes in the shadow around players and the campfire
+    // cut holes in the shadow around players and the Chef's House
     night.globalCompositeOperation = 'destination-out';
     const lamps = [{ x: playerX, y: playerY - 24, r: 170 }];
     if (typeof others !== 'undefined') for (const p of others.values()) lamps.push({ x: p.x, y: p.y - 24, r: 130 });
@@ -2200,8 +2258,10 @@ function drawBolts(cameraX, cameraY) {
 // ---------- Buildings spread over the world, each a settled dungeon you can walk into ----------
 const DUNGEON_STEP = 2200;
 const DUNGEON_ORIGIN_X = 200192, DUNGEON_ORIGIN_Y = 2048;   // multiples of 128 so tiles line up
+const MAX_DUNGEON_LEVEL = 200;
 let dungeonsCache = { seed: null, list: [] };
 let builtDungeon = null;
+let dungeonLevel = 1;
 let dungeonReturn = { x: 12000, y: 12000 };
 
 function getDungeons() {
@@ -2222,11 +2282,78 @@ function getDungeons() {
         const variant = Math.floor(next() * 6);
         list.push({
             id, x, y, ore, variant, wallMat: variant % 3, floorMat: variant % 3,
-            name: 'Dungeon'
+            name: 'Dungeon ' + (list.length + 1)
         });
     }
     dungeonsCache = { seed: worldSeed, list };
     return list;
+}
+
+// A connected maze of stone corridors running all around the map, linking every
+// dungeon building to the others (spanning tree + loops), drawn on the overworld.
+let overworldMazeCache = { seed: null, tiles: null };
+function toMazeCell(x, y) {
+    const u = (x - 128) / 128, v = (y - 64) / 64;
+    return { i: Math.round((u + v) / 2), j: Math.round((v - u) / 2) };
+}
+function mazeCellCenter(i, j) {
+    return { x: 128 + (i - j) * 128, y: 64 + (i + j) * 64 };
+}
+function drawOverworldMazeGround(cameraX, cameraY, mazeTiles) {
+    for (const key of mazeTiles) {
+        const [i, j] = key.split(',').map(Number);
+        const c = mazeCellCenter(i, j);
+        const sx = c.x - 128 - cameraX, sy = c.y - 64 - cameraY;
+        if (sx < -TILE_W || sx > GAME_VIEW_WIDTH + TILE_W || sy < -TILE_H || sy > GAME_VIEW_HEIGHT + TILE_H) continue;
+        const col = (Math.abs(i * 3 + j * 5)) & 1;
+        ctx.drawImage(dungeonFloorImg, col * 256, 0, 256, 128, sx, sy, TILE_W, TILE_H);
+    }
+}
+function getOverworldMaze() {
+    if (!mapData) return new Set();
+    if (overworldMazeCache.seed === worldSeed && overworldMazeCache.tiles) return overworldMazeCache.tiles;
+    const ds = getDungeons(), tiles = new Set();
+    const next = makeRand(hashString('maze:' + worldSeed));
+    const addCell = (i, j) => {
+        const c = mazeCellCenter(i, j);
+        if (Math.hypot(c.x - 12000, c.y - 12000) < 700) return;   // keep the town square clear
+        tiles.add(i + ',' + j);
+    };
+    const carve = (a, b) => {
+        let i = a.i, j = a.j, stepI = true;
+        addCell(i, j);
+        while (i !== b.i || j !== b.j) {
+            if (stepI && i !== b.i) i += Math.sign(b.i - i);
+            else if (j !== b.j) j += Math.sign(b.j - j);
+            else if (i !== b.i) i += Math.sign(b.i - i);
+            if (next() < 0.22) stepI = !stepI;
+            addCell(i, j);
+        }
+    };
+    // Prim's minimum spanning tree connects every dungeon to the whole network
+    const inTree = new Set([0]), edges = [];
+    while (inTree.size < ds.length) {
+        let best = null;
+        for (const a of inTree) for (let b = 0; b < ds.length; b++) {
+            if (inTree.has(b)) continue;
+            const d = Math.hypot(ds[a].x - ds[b].x, ds[a].y - ds[b].y);
+            if (!best || d < best.d) best = { a, b, d };
+        }
+        if (!best) break;
+        inTree.add(best.b);
+        edges.push([best.a, best.b]);
+    }
+    // Extra short links turn the tree into a maze with loops
+    const hasEdge = (a, b) => edges.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+    for (let a = 0; a < ds.length; a++) {
+        const near = ds.map((d, b) => ({ b, d: Math.hypot(d.x - ds[a].x, d.y - ds[a].y) }))
+            .filter(o => o.b !== a && o.d < 3200 && !hasEdge(a, o.b))
+            .sort((x, y) => x.d - y.d);
+        if (near.length) edges.push([a, near[Math.floor(next() * Math.min(2, near.length))].b]);
+    }
+    for (const [a, b] of edges) carve(toMazeCell(ds[a].x, ds[a].y + 70), toMazeCell(ds[b].x, ds[b].y + 70));
+    overworldMazeCache = { seed: worldSeed, tiles };
+    return tiles;
 }
 
 function nearDungeonEntrance(x, y) {
@@ -2254,8 +2381,9 @@ function dungeonGround(d, x, y) {
 
 // Rooms and corridors are generated from the world seed, so everyone who enters the same
 // building walks through the same rooms, ore veins and skeletons.
-function buildDungeon(d) {
-    const next = makeRand(hashString('dungeon:' + d.id + ':' + worldSeed));
+function buildDungeon(d, level = 1) {
+    level = Math.max(1, Math.min(MAX_DUNGEON_LEVEL, level));
+    const next = makeRand(hashString('dungeon:' + d.id + ':L' + level + ':' + worldSeed));
     const rand = (a, b) => a + next() * (b - a);
     const ri = (a, b) => Math.floor(rand(a, b + 1));
     const floor = new Set();
@@ -2298,7 +2426,13 @@ function buildDungeon(d) {
     hall(-1, -1, true);
     for (const [x0, y0] of [[-8, -8], [6, -8], [-8, 6], [6, 6]]) hall(x0, y0, false);
 
-    const origin = { x: DUNGEON_ORIGIN_X, y: DUNGEON_ORIGIN_Y + (hashString(d.id) % 24) * 8192 };
+    // Every building and every one of its 200 levels gets its own far-away grid.
+    const dIndex = getDungeons().findIndex(x => x.id === d.id);
+    const slot = dIndex < 0 ? hashString(d.id) % 100 : dIndex;
+    const origin = {
+        x: DUNGEON_ORIGIN_X + (slot % 10) * 8192,
+        y: DUNGEON_ORIGIN_Y + (level - 1) * 16384 + Math.floor(slot / 10) * 8192
+    };
     const worldOf = (gx, gy) => dungeonTileCenter({ origin }, gx, gy);
     const spots = [], monsters = [];
     // every passage tile away from the entrance, in a random order
@@ -2312,27 +2446,33 @@ function buildDungeon(d) {
         count--;
         return true;
     });
-    // Deeper dungeons breed tougher skeletons; the whole world shares these stats.
-    const depth = Math.min(1, Math.max(0, (Math.hypot(d.x - 12000, d.y - 12000) - 2400) / 18000));
-    const skelHp = Math.round(220 + depth * 180), skelDamage = Math.round(18 + depth * 8);
-    const skelOre = 2 + Math.round(depth * 2);
-    const bossHp = Math.round(1100 + depth * 900), bossDamage = Math.round(32 + depth * 12);
+    // The deeper you go (level 1..200), the tougher and richer the skeletons get.
+    const depth = (level - 1) / (MAX_DUNGEON_LEVEL - 1);
+    const reach = Math.min(1, Math.max(0, (Math.hypot(d.x - 12000, d.y - 12000) - 2400) / 18000));
+    const skelHp = Math.round(220 + depth * 8800 + reach * 180);
+    const skelDamage = Math.round(18 + depth * 160 + reach * 8);
+    const skelOre = 2 + Math.round(depth * 14 + reach * 2);
+    const skelCoins = Math.round(8 + depth * 80);
+    const bossHp = Math.round(1100 + depth * 34000 + reach * 900);
+    const bossDamage = Math.round(32 + depth * 260 + reach * 12);
+    const suffix = `L${level}:`;
     pick(18, 3).forEach(([gx, gy], i) => {
         const p = worldOf(gx, gy);
         monsters.push({
-            id: `dm3:${d.id}:${i}`, dungeonMonster: true, caveMonster: true, hard: true,
-            kind: 'Skeleton', x: p.x, y: p.y, home: { x: p.x, y: p.y },
-            hp: skelHp, maxHp: skelHp, damage: skelDamage, drop: d.ore, dropCount: skelOre,
+            id: `dm3:${suffix}${d.id}:${i}`, dungeonMonster: true, caveMonster: true, hard: true,
+            level, kind: 'Skeleton', x: p.x, y: p.y, home: { x: p.x, y: p.y },
+            hp: skelHp, maxHp: skelHp, damage: skelDamage, coins: skelCoins,
+            drop: d.ore, dropCount: skelOre,
             moveTimer: 0, targetOffsetX: 0, targetOffsetY: 0
         });
     });
     const lair = worldOf(7, 7);
     monsters.push({
-        id: `king:${d.id}`, dungeonMonster: true, caveMonster: true, hard: true, boss: true,
-        kind: 'Skeleton', x: lair.x, y: lair.y, home: { x: lair.x, y: lair.y },
-        hp: bossHp, maxHp: bossHp, damage: bossDamage,
-        drop: 'Mithril Ore', dropCount: 6 + Math.round(depth * 2),
-        bonusDrop: d.ore, bonusDropCount: 12 + Math.round(depth * 4),
+        id: `king:${suffix}${d.id}`, dungeonMonster: true, caveMonster: true, hard: true, boss: true,
+        level, kind: 'Skeleton', x: lair.x, y: lair.y, home: { x: lair.x, y: lair.y },
+        hp: bossHp, maxHp: bossHp, damage: bossDamage, coins: skelCoins * 8,
+        drop: 'Mithril Ore', dropCount: 6 + Math.round(depth * 24 + reach * 2),
+        bonusDrop: d.ore, bonusDropCount: 12 + Math.round(depth * 40 + reach * 4),
         moveTimer: 0, targetOffsetX: 0, targetOffsetY: 0
     });
     // Put the exit door in a real back wall near the entry hall, not in the middle of the floor
@@ -2352,13 +2492,21 @@ function buildDungeon(d) {
     const wallY = c.y - 128;
     // No mineable ore veins in dungeons: skeletons drop the ore instead.
     spots.push({
-        id: `ds:${d.id}:exit`, x: wallX + 64, y: wallY + 96,
+        id: `ds:${suffix}${d.id}:exit`, x: wallX + 64, y: wallY + 96,
         wallX, wallY, wallCol: exitWall.col,
         ore: d.ore, respawn: 0, inside: true, exit: true
     });
+    // Cave.png stairway in the entry hall leads one level deeper (1..200).
+    if (level < MAX_DUNGEON_LEVEL) {
+        const stair = worldOf(0, 0);
+        spots.push({
+            id: `ds:${suffix}${d.id}:down`, x: stair.x, y: stair.y,
+            ore: d.ore, respawn: 0, inside: true, descend: true, level: level + 1
+        });
+    }
 
     restoreSharedState(spots, monsters);
-    builtDungeon = Object.assign({}, d, { origin, floor, rooms, spots, monsters });
+    builtDungeon = Object.assign({}, d, { id: d.id + ':L' + level, baseId: d.id, level, origin, floor, rooms, spots, monsters });
     return builtDungeon;
 }
 
@@ -2371,18 +2519,47 @@ function teleport(x, y) {
     targetRock = targetSlime = targetTree = targetStation = targetDungeon = null;
 }
 
-// Clicking a building walks you to its door and takes you inside its dungeon.
+// Clicking a building walks you to its door and takes you inside level 1 of its dungeon.
 function enterDungeon(d) {
-    const inside = buildDungeon(d);
+    dungeonLevel = 1;
+    const inside = buildDungeon(d, dungeonLevel);
     dungeonReturn = { x: d.x, y: d.y + 70 };
     teleport(inside.origin.x, inside.origin.y);
-    showMessage(`You entered the ${d.name}. Skeletons and ore inside!`);
+    showMessage(`You entered the ${d.name} (Level 1/${MAX_DUNGEON_LEVEL}). Click the Cave stairs to go deeper!`);
+    recordDungeonDepth(dungeonLevel);
+}
+
+function currentDungeonBase() {
+    if (!builtDungeon) return null;
+    if (builtDungeon.baseId) {
+        return { id: builtDungeon.baseId, x: dungeonReturn.x, y: dungeonReturn.y - 70,
+            ore: builtDungeon.ore, name: builtDungeon.name, variant: builtDungeon.variant,
+            floorMat: builtDungeon.floorMat, wallMat: builtDungeon.wallMat };
+    }
+    return builtDungeon;
+}
+
+function descendDungeon() {
+    if (!builtDungeon || dungeonLevel >= MAX_DUNGEON_LEVEL) return;
+    const base = currentDungeonBase();
+    dungeonLevel++;
+    const inside = buildDungeon(base, dungeonLevel);
+    teleport(inside.origin.x, inside.origin.y);
+    showMessage(`You descend to Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL} of the ${builtDungeon.name}. The skeletons grow stronger!`);
+    recordDungeonDepth(dungeonLevel);
 }
 
 function leaveDungeon() {
+    if (dungeonLevel > 1) {
+        dungeonLevel--;
+        const inside = buildDungeon(currentDungeonBase(), dungeonLevel);
+        teleport(inside.origin.x, inside.origin.y);
+        showMessage(`You climb back to Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL}`);
+        return;
+    }
     teleport(dungeonReturn.x, dungeonReturn.y);
     builtDungeon = null;
-    showMessage('You left the building');
+    showMessage('You left the dungeon');
 }
 
 // ---------- Weapon wear and bare hands ----------
@@ -2460,6 +2637,7 @@ function die(reason) {
     coins = perks.laststand ? Math.floor(coins / 2) : 0;
     bolts.length = 0;
     fishingSpot = false;
+    dungeonLevel = 1;
     closeMenu();
     teleport(12000, 12000);
     saveProgress();
@@ -2585,8 +2763,7 @@ function drawQuestTracker() {
     const q = questAt(quest.number);
     let title = 'No quest yet', text = 'Visit the Village Elder in town.', status = '';
     if (quest.active) {
-        const i = inventory.findIndex(x => x && x.name === q.item);
-        const have = q.item ? (i === -1 ? 0 : inventory[i].count) : quest.kills;
+        const have = questProgress(q);
         title = 'Quest';
         text = q.text;
         status = have >= q.need ? 'Done! Return to the Village Elder.' : `Progress: ${have} / ${q.need}`;
@@ -2706,7 +2883,8 @@ function openTownMap() {
     const dx = 12000 - playerX, dy = 12000 - playerY;
     const direction = [dy < -400 ? 'north' : dy > 400 ? 'south' : '', dx > 400 ? 'east' : dx < -400 ? 'west' : ''].join(' ').trim();
     const help = document.createElement('p');
-    help.textContent = underground ? 'You are inside a dungeon. Find the exit door first.'
+    help.textContent = underground
+        ? `You are in a dungeon (Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL}). Click the Cave stairs to go deeper, or Exit/Up to go back.`
         : direction ? `Walk ${direction} to reach the safe town.` : 'You are at the safe town.';
     const close = document.createElement('button');
     close.textContent = 'Close (the map is used up)';

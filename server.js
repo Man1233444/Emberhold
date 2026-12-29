@@ -134,7 +134,7 @@ new WebSocketServer({ server: web, maxPayload: 4 * 1024 * 1024 }).on('connection
         } else if (msg.type === 'hit' && typeof msg.id === 'string' && msg.id.length <= 80) {
             const m = world.mobs[msg.id];
             if (!m || m.dead) return;
-            m.hp = Math.max(0, num(m.hp) - Math.max(1, Math.min(1000, num(msg.damage))));
+            m.hp = Math.max(0, num(m.hp) - Math.max(1, Math.min(100000, num(msg.damage))));
             m.dead = m.hp <= 0;
             m.deadAt = m.dead ? Date.now() : 0;
             m.updated = Date.now();
@@ -150,7 +150,7 @@ new WebSocketServer({ server: web, maxPayload: 4 * 1024 * 1024 }).on('connection
                 if (!e || typeof e.id !== 'string' || e.id.length > 80) continue;
                 const m = world.mobs[e.id];
                 if (!m || !m.dead) continue;
-                Object.assign(m, { hp: Number.isFinite(e.hp) ? Math.max(1, Math.min(10000, e.hp)) : num(m.maxHp),
+                Object.assign(m, { hp: Number.isFinite(e.hp) ? Math.max(1, Math.min(100000, e.hp)) : num(m.maxHp),
                     dead: false, deadAt: 0, updated: Date.now() });
                 if (!m.maxHp) m.maxHp = m.hp;
                 if (Number.isFinite(e.x)) m.x = num(e.x);

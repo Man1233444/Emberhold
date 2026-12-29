@@ -98,6 +98,29 @@ function drawWallBlock(w, cameraX, cameraY) {
     }
 }
 
+// Gothic stone walls lining the overworld maze that links all the dungeons.
+// Decorative only: they never block walking along the corridors.
+function queueOverworldMazeWalls(queue, cameraX, cameraY, mazeTiles, dungeons) {
+    if (!mazeTiles || !mazeTiles.size) return;
+    const nearBuilding = (x, y) => dungeons.some(d => Math.hypot(x - d.x, y - d.y) < 300);
+    for (const key of mazeTiles) {
+        const [i, j] = key.split(',').map(Number);
+        const cx = 128 + (i - j) * 128, cy = 64 + (i + j) * 64;
+        if (cx < cameraX - 140 || cx > cameraX + GAME_VIEW_WIDTH + 140
+            || cy < cameraY - 80 || cy > cameraY + GAME_VIEW_HEIGHT + 140) continue;
+        if (nearBuilding(cx, cy) || Math.hypot(cx - 12000, cy - 12000) < 750) continue;
+        for (const [di, dj] of [[-1, 0], [0, -1]]) {
+            if (mazeTiles.has((i + di) + ',' + (j + dj))) continue;
+            const nx = cx + (di === -1 ? -128 : 128), ny = cy - 64;
+            if (nearBuilding(nx, ny) || Math.hypot(nx - 12000, ny - 12000) < 750) continue;
+            const roll = Math.abs(i * 7 + j * 13 + i * j) % 9;
+            const kind = roll === 0 ? 3 : roll === 1 || roll === 5 ? 1 : roll === 2 ? 2 : 0;
+            queue.push({ type: 'dungeonwall', ySortValue: ny,
+                data: { x: nx - 128, y: ny - 128, ySort: ny, col: kind, leftOpen: true, rightOpen: true } });
+        }
+    }
+}
+
 // pools of light around the torches
 function dungeonTorches(cameraX, cameraY) {
     return visibleDungeonWalls(cameraX, cameraY).filter(w => w.col === 3 && (w.leftOpen || w.rightOpen))
