@@ -3,11 +3,16 @@ const others = new Map(); // id -> player
 if (location.protocol.startsWith('http')) startOnline();
 
 function startOnline() {
-    // Static hosts like GitHub Pages cannot run server.js. If no WebSocket server
-    // answers, fall back to the built-in localStorage single-player mode instead
-    // of blocking login. A server can be specified with ?server=wss://your-host
+    // Everyone opening the site connects to this shared server automatically,
+    // so players only need one link and no setup. Override with ?server=wss://...
+    // If the server can't be reached, fall back to offline single-player mode.
+    // When your server address changes, update DEFAULT_SERVER here and push net.js.
+    const DEFAULT_SERVER = 'wss://ab0e374c5393e4.app.lhr.life';
     const customServer = new URLSearchParams(location.search).get('server');
-    const url = customServer || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+    const localHosts = ['localhost:3000', '127.0.0.1:3000', 'localhost'];
+    const url = customServer || (localHosts.includes(location.host)
+        ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
+        : DEFAULT_SERVER);
     let socket;
     try { socket = new WebSocket(url); }
     catch (e) { useOfflineMode(); return; }
