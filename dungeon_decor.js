@@ -64,8 +64,8 @@ blockSheet.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAADACAMAAACt
 
 function visibleDungeonWalls(cameraX, cameraY) {
     const d = builtDungeon, walls = [];
-    for (let gx = -10; gx <= 10; gx++) {
-        for (let gy = -10; gy <= 10; gy++) {
+    for (let gx = -20; gx <= 20; gx++) {
+        for (let gy = -20; gy <= 20; gy++) {
             if (d.floor.has(gx + ',' + gy)) continue;
             const c = dungeonTileCenter(d, gx, gy);
             if (c.x < cameraX - 140 || c.x > cameraX + GAME_VIEW_WIDTH + 140 || c.y < cameraY - 80 || c.y > cameraY + 740) continue;

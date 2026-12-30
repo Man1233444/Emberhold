@@ -1558,7 +1558,7 @@ function drawDungeonDescend(spot, cameraX, cameraY) {
         ctx.ellipse(x, y, 44, 22, 0, 0, Math.PI * 2);
         ctx.fill();
     }
-    const label = `Level ${spot.level} ↓`;
+    const label = 'Down ↓';
     ctx.font = 'bold 11px sans-serif';
     ctx.fillStyle = '#000';
     ctx.fillText(label, x - ctx.measureText(label).width / 2 + 1, y - 38);
@@ -1950,7 +1950,7 @@ function onKill(monster) {
         coins += 100;
         showMessage(`You defeated the Skeleton King! +${dropCount} ${dropName}` +
             (bonusName ? ` and +${bonusCount} ${bonusName}` : '') + ', +100 coins' +
-            (monster.level < MAX_DUNGEON_LEVEL ? '. A Cave hole opened in his room — click it to go deeper!' : ''));
+            '. A Cave hole opened in his room — click it to go deeper!');
     } else if (monster.hard) {
         showMessage(`+${dropCount} ${dropName} from the skeleton`);
     }
@@ -2303,7 +2303,7 @@ function dungeonCellAt(d, worldX, worldY, strict) {
     return { gx, gy };
 }
 function dungeonContains(d, x, y) {
-    return Math.abs(x - d.origin.x) < 4000 && y > d.origin.y - 2000 && y < d.origin.y + 4200;
+    return Math.abs(x - d.origin.x) < 4600 && y > d.origin.y - 2600 && y < d.origin.y + 4600;
 }
 function dungeonGround(d, x, y) {
     const cell = dungeonCellAt(d, x, y, false);
@@ -2333,10 +2333,12 @@ function buildDungeon(d, level = 1) {
         }
     };
 
-    // ---- a maze on a grid: passages between every other tile, with a hall in the middle and four chambers ----
-    const R = 8;                       // tiles run from -R to R
-    const stack = [[0, 0]], visited = new Set(['0,0']);
-    addCell(0, 0);
+    // ---- a big maze on a grid: passages between every other tile, start hall at one end ----
+    const R = 16;                       // tiles run from -R to R
+    const spawnCell = { gx: -R + 2, gy: -R + 2 };
+    const bossCell = { gx: R - 1, gy: R - 1 };
+    const stack = [[spawnCell.gx, spawnCell.gy]], visited = new Set([spawnCell.gx + ',' + spawnCell.gy]);
+    addCell(spawnCell.gx, spawnCell.gy);
     while (stack.length) {
         const [x, y] = stack[stack.length - 1];
         const open = [[2, 0], [-2, 0], [0, 2], [0, -2]].map(([a, b]) => [x + a, y + b])
@@ -2349,15 +2351,16 @@ function buildDungeon(d, level = 1) {
         stack.push([a, b]);
     }
     // knock through a few walls so there is more than one way round
-    for (let x = -R + 1; x < R; x++) for (let y = -R + 1; y < R; y++) if (((x + y) & 1) && next() < 0.07) addCell(x, y);
+    for (let x = -R + 1; x < R; x++) for (let y = -R + 1; y < R; y++) if (((x + y) & 1) && next() < 0.06) addCell(x, y);
     const hall = (x0, y0, start) => {
         carveRect(x0, y0, 3, 3);
         rooms.push({ x0, y0, w: 3, h: 3, cx: x0 + 1, cy: y0 + 1, start });
     };
-    hall(-1, -1, true);
-    for (const [x0, y0] of [[-8, -8], [6, -8], [-8, 6], [6, 6]]) hall(x0, y0, false);
+    hall(-R + 1, -R + 1, true);
+    for (const [x0, y0] of [[-R, -2], [-2, -R], [R - 2, -R], [-R, R - 2],
+                            [-8, -8], [8, -8], [-8, 8], [8, 8], [R - 2, R - 2]]) hall(x0, y0, false);
 
-    // Every building and every one of its 200 levels gets its own far-away grid.
+    // Every building and every level gets its own far-away grid.
     const dIndex = getDungeons().findIndex(x => x.id === d.id);
     const slot = dIndex < 0 ? hashString(d.id) % 100 : dIndex;
     const origin = {
@@ -2366,9 +2369,10 @@ function buildDungeon(d, level = 1) {
     };
     const worldOf = (gx, gy) => dungeonTileCenter({ origin }, gx, gy);
     const spots = [], monsters = [];
-    // every passage tile away from the entrance, in a random order
+    // every passage tile away from the entrance and the boss's lair, in a random order
     const far = [...floor].map(k => k.split(',').map(Number))
-        .filter(([x, y]) => Math.abs(x) + Math.abs(y) >= 5)
+        .filter(([x, y]) => Math.abs(x - spawnCell.gx) + Math.abs(y - spawnCell.gy) >= 5
+            && Math.abs(x - bossCell.gx) + Math.abs(y - bossCell.gy) >= 4)
         .map(cell => [next(), cell]).sort((a, b) => a[0] - b[0]).map(pair => pair[1]);
     const taken = [];
     const pick = (count, apart) => far.filter(([x, y]) => {
@@ -2387,7 +2391,7 @@ function buildDungeon(d, level = 1) {
     const bossHp = Math.round(1100 + depth * 34000 + reach * 900);
     const bossDamage = Math.round(32 + depth * 260 + reach * 12);
     const suffix = `L${level}:`;
-    pick(18, 3).forEach(([gx, gy], i) => {
+    pick(Math.min(45, 24 + Math.floor(level / 10) * 3), 3).forEach(([gx, gy], i) => {
         const p = worldOf(gx, gy);
         monsters.push({
             id: `dm3:${suffix}${d.id}:${i}`, dungeonMonster: true, caveMonster: true, hard: true,
@@ -2397,7 +2401,7 @@ function buildDungeon(d, level = 1) {
             moveTimer: 0, targetOffsetX: 0, targetOffsetY: 0
         });
     });
-    const lair = worldOf(7, 7);
+    const lair = worldOf(bossCell.gx, bossCell.gy);
     monsters.push({
         id: `king:${suffix}${d.id}`, dungeonMonster: true, caveMonster: true, hard: true, boss: true,
         level, kind: 'Skeleton', x: lair.x, y: lair.y, home: { x: lair.x, y: lair.y },
@@ -2406,18 +2410,36 @@ function buildDungeon(d, level = 1) {
         bonusDrop: d.ore, bonusDropCount: 12 + Math.round(depth * 40 + reach * 4),
         moveTimer: 0, targetOffsetX: 0, targetOffsetY: 0
     });
-    // Put the exit door in a real back wall near the entry hall, not in the middle of the floor
+    // Every level has an exit door in a real back wall. On the first level it sits right
+    // where you came in; deeper down it is hidden farther into the maze.
+    const spawn = worldOf(spawnCell.gx, spawnCell.gy);
     const wallCandidates = [];
     for (const key of floor) {
         const [gx, gy] = key.split(',').map(Number);
-        if (Math.abs(gx) > 4 || Math.abs(gy) > 4) continue;
         for (const col of [0, 1]) {
             const nx = gx - (col === 0 ? 1 : 0), ny = gy - (col === 1 ? 1 : 0);
-            if (!floor.has(nx + ',' + ny)) wallCandidates.push({ gx, gy, col });
+            if (!floor.has(nx + ',' + ny)) {
+                const c = worldOf(gx, gy);
+                const wx = (col === 0 ? c.x - 128 : c.x) + 64, wy = c.y - 32;
+                wallCandidates.push({ gx, gy, col, sx: wx, sy: wy,
+                    dist: Math.abs(gx - spawnCell.gx) + Math.abs(gy - spawnCell.gy),
+                    near: Math.hypot(wx - spawn.x, wy - spawn.y) });
+            }
         }
     }
-    wallCandidates.sort((a, b) => (Math.abs(a.gx) + Math.abs(a.gy)) - (Math.abs(b.gx) + Math.abs(b.gy)) || a.col - b.col || a.gx - b.gx || a.gy - b.gy);
-    const exitWall = wallCandidates[0] || { gx: -1, gy: -1, col: 0 };
+    wallCandidates.sort((a, b) => a.dist - b.dist || a.col - b.col || a.gx - b.gx || a.gy - b.gy);
+    let exitWall;
+    if (level === 1) {
+        exitWall = wallCandidates.slice().sort((a, b) => a.near - b.near)[0]
+            || { gx: spawnCell.gx, gy: spawnCell.gy, col: 0 };
+    } else {
+        const deep = Math.min(1, 0.12 + (level - 1) * 0.009);
+        const farWalls = wallCandidates.filter(w => w.dist >= 8);
+        const pool = farWalls.length ? farWalls : wallCandidates;
+        const lo = Math.floor(pool.length * Math.max(0, deep - 0.18));
+        const hi = Math.max(lo + 1, Math.floor(pool.length * deep));
+        exitWall = pool[lo + Math.floor(next() * (hi - lo))] || pool[pool.length - 1];
+    }
     const c = worldOf(exitWall.gx, exitWall.gy);
     const wallX = exitWall.col === 0 ? c.x - 128 : c.x;
     const wallY = c.y - 128;
@@ -2437,7 +2459,8 @@ function buildDungeon(d, level = 1) {
     }
 
     restoreSharedState(spots, monsters);
-    builtDungeon = Object.assign({}, d, { id: d.id + ':L' + level, baseId: d.id, level, origin, floor, rooms, spots, monsters });
+    builtDungeon = Object.assign({}, d, { id: d.id + ':L' + level, baseId: d.id, level, origin, spawn,
+        floor, rooms, spots, monsters });
     return builtDungeon;
 }
 
@@ -2462,8 +2485,8 @@ function enterDungeon(d) {
     dungeonLevel = 1;
     const inside = buildDungeon(d, dungeonLevel);
     dungeonReturn = { x: d.x, y: d.y + 70 };
-    teleport(inside.origin.x, inside.origin.y);
-    showMessage(`You entered the ${d.name} (Level 1/${MAX_DUNGEON_LEVEL}). Defeat the Skeleton King to open the Cave hole to Level 2!`);
+    teleport(inside.spawn.x, inside.spawn.y);
+    showMessage(`You entered the ${d.name}. The Exit is near where you came in; defeat the Skeleton King to open the Cave hole down!`);
     recordDungeonDepth(dungeonLevel);
 }
 
@@ -2483,8 +2506,8 @@ function descendDungeon() {
     const base = currentDungeonBase();
     dungeonLevel++;
     const inside = buildDungeon(base, dungeonLevel);
-    teleport(inside.origin.x, inside.origin.y);
-    showMessage(`You descend to Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL} of the ${builtDungeon.name}. The skeletons grow stronger!`);
+    teleport(inside.spawn.x, inside.spawn.y);
+    showMessage(`You descend deeper into the ${builtDungeon.name}. The skeletons grow stronger, and the Exit is harder to find!`);
     recordDungeonDepth(dungeonLevel);
 }
 
@@ -2492,8 +2515,8 @@ function leaveDungeon() {
     if (dungeonLevel > 1) {
         dungeonLevel--;
         const inside = buildDungeon(currentDungeonBase(), dungeonLevel);
-        teleport(inside.origin.x, inside.origin.y);
-        showMessage(`You climb back to Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL}`);
+        teleport(inside.spawn.x, inside.spawn.y);
+        showMessage('You climb back up a level');
         return;
     }
     teleport(dungeonReturn.x, dungeonReturn.y);
@@ -2823,7 +2846,7 @@ function openTownMap() {
     const direction = [dy < -400 ? 'north' : dy > 400 ? 'south' : '', dx > 400 ? 'east' : dx < -400 ? 'west' : ''].join(' ').trim();
     const help = document.createElement('p');
     help.textContent = underground
-        ? `You are in a dungeon (Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL}). Defeat the Skeleton King to open the Cave hole in his room, or use Exit/Up to go back.`
+        ? 'You are in a dungeon. Find the Exit door, or defeat the Skeleton King to open the Cave hole down.'
         : direction ? `Walk ${direction} to reach the safe town.` : 'You are at the safe town.';
     const close = document.createElement('button');
     close.textContent = 'Close (the map is used up)';
