@@ -623,7 +623,6 @@ if (!ctx) {
     let worldEndY = cameraY + GAME_VIEW_HEIGHT + TILE_H;
 
     const oreFloorTiles = [];
-    const mazeTiles = (!builtDungeon && !builtCave) ? getOverworldMaze() : null;
     if (drawCaveGround(cameraX, cameraY)) {
         // cave floor and lava are drawn
     } else if (builtDungeon) {
@@ -667,8 +666,6 @@ if (!ctx) {
                 }
             }
         }
-        if (mazeTiles && dungeonFloorImg.complete && dungeonFloorImg.naturalWidth)
-            drawOverworldMazeGround(cameraX, cameraY, mazeTiles);
     }
     for (const o of oreFloorTiles) drawOreFloorTile(o.rock, o.screenX, o.screenY);
 
@@ -815,11 +812,9 @@ const aim = navAim();
         for (const w of visibleDungeonWalls(cameraX, cameraY)) renderQueue.push({ type: 'dungeonwall', ySortValue: w.ySort, data: w });
         const exit = builtDungeon.spots.find(s => s.exit);
         if (exit) renderQueue.push({ type: 'dungeonexit', ySortValue: exit.y, data: exit });
-        for (const s of builtDungeon.spots) if (s.descend)
+        for (const s of builtDungeon.spots) if (s.descend && descendUnlocked(s))
             renderQueue.push({ type: 'descend', ySortValue: s.y, data: s });
     } else {
-        if (typeof queueOverworldMazeWalls === 'function' && mazeTiles)
-            queueOverworldMazeWalls(renderQueue, cameraX, cameraY, mazeTiles, getDungeons());
         for (const d of getDungeons()) {
             if (d.x >= cameraX - 160 && d.x <= cameraX + GAME_VIEW_WIDTH + 160
                 && d.y >= cameraY - 220 && d.y <= cameraY + GAME_VIEW_HEIGHT + 160) {
@@ -1397,7 +1392,8 @@ if (station) {
 targetSlime = getActiveSlimes().find(s => s.hp > 0 && Math.hypot(x - s.x, y - (s.y - (s.boss ? 70 : 16))) <= (s.boss ? 90 : 45)) || null;
     if (targetSlime) return;
 
-    const rock = getActiveRocks().find(r => !r.respawn && Math.hypot(x - r.x, y - r.y) <= 45);
+    const rock = getActiveRocks().find(r => !r.respawn
+        && (!r.descend || descendUnlocked(r)) && Math.hypot(x - r.x, y - r.y) <= 45);
     if (rock) {
         const need = (rock.exit || rock.descend) ? 0 : MATERIALS[rock.ore].mine;
         if (rock.inside && !rock.exit && !rock.descend && levelOf('mining') < need) return showMessage(`You need Mining level ${need} for ${rock.ore}`);
@@ -1459,7 +1455,8 @@ function updateActions() {
     if (targetRock && targetRock.exit && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         if (builtCave) leaveCave(); else leaveDungeon();
     }
-    if (targetRock && targetRock.descend && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
+    if (targetRock && targetRock.descend && descendUnlocked(targetRock)
+        && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         descendDungeon();
     }
     if (targetRock && !targetRock.exit && !targetRock.entrance && !targetRock.descend
@@ -1896,8 +1893,8 @@ const QUESTS = [
     { text: "Bring me 3 Cooked Fish (fish at the coast, cook at the Chef's House)", item: 'Cooked Fish', need: 3, reward: 80 },
     { text: 'Defeat 5 Orcs, far out in the wilds', kill: 'Orc', need: 5, reward: 120 },
     { text: 'Bring me 5 Iron Ore (mine in the Iron Keeps further out)', item: 'Iron Ore', need: 5, reward: 160 },
-    { text: 'Walk the dungeon maze and defeat 8 Skeletons', kill: 'Skeleton', need: 8, reward: 240 },
-    { text: 'Descend to Level 5 of any dungeon (use the Cave stairs inside)', depth: 5, need: 5, reward: 300 },
+    { text: 'Explore the dungeon maze and defeat 8 Skeletons', kill: 'Skeleton', need: 8, reward: 240 },
+    { text: 'Beat a Skeleton King and descend to Level 5 (Cave hole in his room)', depth: 5, need: 5, reward: 300 },
     { text: 'Bring me 5 Mithril Ore (skeletons drop it in deeper levels)', item: 'Mithril Ore', need: 5, reward: 350 },
     { text: 'Descend to Level 15 of any dungeon', depth: 15, need: 15, reward: 520 }
 ];
@@ -1952,7 +1949,8 @@ function onKill(monster) {
         if (bonusName) addItemToInventory(bonusName, bonusCount);
         coins += 100;
         showMessage(`You defeated the Skeleton King! +${dropCount} ${dropName}` +
-            (bonusName ? ` and +${bonusCount} ${bonusName}` : '') + ', +100 coins');
+            (bonusName ? ` and +${bonusCount} ${bonusName}` : '') + ', +100 coins' +
+            (monster.level < MAX_DUNGEON_LEVEL ? '. A Cave hole opened in his room — click it to go deeper!' : ''));
     } else if (monster.hard) {
         showMessage(`+${dropCount} ${dropName} from the skeleton`);
     }
@@ -2289,73 +2287,6 @@ function getDungeons() {
     return list;
 }
 
-// A connected maze of stone corridors running all around the map, linking every
-// dungeon building to the others (spanning tree + loops), drawn on the overworld.
-let overworldMazeCache = { seed: null, tiles: null };
-function toMazeCell(x, y) {
-    const u = (x - 128) / 128, v = (y - 64) / 64;
-    return { i: Math.round((u + v) / 2), j: Math.round((v - u) / 2) };
-}
-function mazeCellCenter(i, j) {
-    return { x: 128 + (i - j) * 128, y: 64 + (i + j) * 64 };
-}
-function drawOverworldMazeGround(cameraX, cameraY, mazeTiles) {
-    for (const key of mazeTiles) {
-        const [i, j] = key.split(',').map(Number);
-        const c = mazeCellCenter(i, j);
-        const sx = c.x - 128 - cameraX, sy = c.y - 64 - cameraY;
-        if (sx < -TILE_W || sx > GAME_VIEW_WIDTH + TILE_W || sy < -TILE_H || sy > GAME_VIEW_HEIGHT + TILE_H) continue;
-        const col = (Math.abs(i * 3 + j * 5)) & 1;
-        ctx.drawImage(dungeonFloorImg, col * 256, 0, 256, 128, sx, sy, TILE_W, TILE_H);
-    }
-}
-function getOverworldMaze() {
-    if (!mapData) return new Set();
-    if (overworldMazeCache.seed === worldSeed && overworldMazeCache.tiles) return overworldMazeCache.tiles;
-    const ds = getDungeons(), tiles = new Set();
-    const next = makeRand(hashString('maze:' + worldSeed));
-    const addCell = (i, j) => {
-        const c = mazeCellCenter(i, j);
-        if (Math.hypot(c.x - 12000, c.y - 12000) < 700) return;   // keep the town square clear
-        tiles.add(i + ',' + j);
-    };
-    const carve = (a, b) => {
-        let i = a.i, j = a.j, stepI = true;
-        addCell(i, j);
-        while (i !== b.i || j !== b.j) {
-            if (stepI && i !== b.i) i += Math.sign(b.i - i);
-            else if (j !== b.j) j += Math.sign(b.j - j);
-            else if (i !== b.i) i += Math.sign(b.i - i);
-            if (next() < 0.22) stepI = !stepI;
-            addCell(i, j);
-        }
-    };
-    // Prim's minimum spanning tree connects every dungeon to the whole network
-    const inTree = new Set([0]), edges = [];
-    while (inTree.size < ds.length) {
-        let best = null;
-        for (const a of inTree) for (let b = 0; b < ds.length; b++) {
-            if (inTree.has(b)) continue;
-            const d = Math.hypot(ds[a].x - ds[b].x, ds[a].y - ds[b].y);
-            if (!best || d < best.d) best = { a, b, d };
-        }
-        if (!best) break;
-        inTree.add(best.b);
-        edges.push([best.a, best.b]);
-    }
-    // Extra short links turn the tree into a maze with loops
-    const hasEdge = (a, b) => edges.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-    for (let a = 0; a < ds.length; a++) {
-        const near = ds.map((d, b) => ({ b, d: Math.hypot(d.x - ds[a].x, d.y - ds[a].y) }))
-            .filter(o => o.b !== a && o.d < 3200 && !hasEdge(a, o.b))
-            .sort((x, y) => x.d - y.d);
-        if (near.length) edges.push([a, near[Math.floor(next() * Math.min(2, near.length))].b]);
-    }
-    for (const [a, b] of edges) carve(toMazeCell(ds[a].x, ds[a].y + 70), toMazeCell(ds[b].x, ds[b].y + 70));
-    overworldMazeCache = { seed: worldSeed, tiles };
-    return tiles;
-}
-
 function nearDungeonEntrance(x, y) {
     return getDungeons().some(d => Math.hypot(x - d.x, y - d.y) < 240);
 }
@@ -2496,18 +2427,25 @@ function buildDungeon(d, level = 1) {
         wallX, wallY, wallCol: exitWall.col,
         ore: d.ore, respawn: 0, inside: true, exit: true
     });
-    // Cave.png stairway in the entry hall leads one level deeper (1..200).
+    // The Cave.png hole opens in the boss's room once the Skeleton King is defeated.
     if (level < MAX_DUNGEON_LEVEL) {
-        const stair = worldOf(0, 0);
         spots.push({
-            id: `ds:${suffix}${d.id}:down`, x: stair.x, y: stair.y,
-            ore: d.ore, respawn: 0, inside: true, descend: true, level: level + 1
+            id: `ds:${suffix}${d.id}:down`, x: lair.x, y: lair.y,
+            ore: d.ore, respawn: 0, inside: true, descend: true,
+            bossId: `king:${suffix}${d.id}`, level: level + 1
         });
     }
 
     restoreSharedState(spots, monsters);
     builtDungeon = Object.assign({}, d, { id: d.id + ':L' + level, baseId: d.id, level, origin, floor, rooms, spots, monsters });
     return builtDungeon;
+}
+
+// The hole to the next level only exists while the level's Skeleton King is dead.
+function descendUnlocked(spot) {
+    if (!builtDungeon || !spot || !spot.descend) return false;
+    const boss = builtDungeon.monsters.find(m => m.boss && m.id === spot.bossId);
+    return !!boss && boss.hp <= 0;
 }
 
 function teleport(x, y) {
@@ -2525,7 +2463,7 @@ function enterDungeon(d) {
     const inside = buildDungeon(d, dungeonLevel);
     dungeonReturn = { x: d.x, y: d.y + 70 };
     teleport(inside.origin.x, inside.origin.y);
-    showMessage(`You entered the ${d.name} (Level 1/${MAX_DUNGEON_LEVEL}). Click the Cave stairs to go deeper!`);
+    showMessage(`You entered the ${d.name} (Level 1/${MAX_DUNGEON_LEVEL}). Defeat the Skeleton King to open the Cave hole to Level 2!`);
     recordDungeonDepth(dungeonLevel);
 }
 
@@ -2540,7 +2478,8 @@ function currentDungeonBase() {
 }
 
 function descendDungeon() {
-    if (!builtDungeon || dungeonLevel >= MAX_DUNGEON_LEVEL) return;
+    const hole = builtDungeon && builtDungeon.spots.find(s => s.descend);
+    if (!hole || !descendUnlocked(hole) || dungeonLevel >= MAX_DUNGEON_LEVEL) return;
     const base = currentDungeonBase();
     dungeonLevel++;
     const inside = buildDungeon(base, dungeonLevel);
@@ -2884,7 +2823,7 @@ function openTownMap() {
     const direction = [dy < -400 ? 'north' : dy > 400 ? 'south' : '', dx > 400 ? 'east' : dx < -400 ? 'west' : ''].join(' ').trim();
     const help = document.createElement('p');
     help.textContent = underground
-        ? `You are in a dungeon (Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL}). Click the Cave stairs to go deeper, or Exit/Up to go back.`
+        ? `You are in a dungeon (Level ${dungeonLevel}/${MAX_DUNGEON_LEVEL}). Defeat the Skeleton King to open the Cave hole in his room, or use Exit/Up to go back.`
         : direction ? `Walk ${direction} to reach the safe town.` : 'You are at the safe town.';
     const close = document.createElement('button');
     close.textContent = 'Close (the map is used up)';
