@@ -1150,15 +1150,7 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
         }
     }
 
-    ctx.fillStyle = '#cd9b1d';
-    ctx.font = '11px sans-serif';
-    
-ctx.fillText(`Woodcut ${levelOf('woodcutting')}    Attack ${levelOf('attack')}`, 825, 433);
-ctx.fillText(`Fishing ${levelOf('fishing')}    Cooking ${levelOf('cooking')}`, 825, 465);
-ctx.fillText(`Coins ${coins}`, 915, 140);
-ctx.fillText(`Defence ${levelOf('defence')}`, 825, 481);
-ctx.fillText(`Magic ${levelOf('magic')}`, 915, 481);
-ctx.fillText(`Mining ${levelOf('mining')}    Smithing ${levelOf('smithing')}`, 825, 449);
+    drawStatusPanel();
 drawHover();
 if (Date.now() < levelMessageUntil) {
     ctx.font = 'bold 20px sans-serif';
@@ -1650,6 +1642,42 @@ function drawBonfire(spot, cameraX, cameraY) {
     ctx.fillText(label, x - ctx.measureText(label).width / 2 + 1, y + 24);
     ctx.fillStyle = '#ffb85c';
     ctx.fillText(label, x - ctx.measureText(label).width / 2, y + 23);
+}
+
+// Actual skill levels, attributes and gear/save status shown below the inventory.
+function drawStatusPanel() {
+    ctx.fillStyle = 'rgba(20, 14, 10, .85)';
+    ctx.fillRect(808, 419, 186, 80);
+    ctx.strokeStyle = '#5c4033';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(808, 419, 186, 80);
+
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillStyle = '#cd9b1d';
+    ctx.fillText('LEVELS & STATS', 813, 431);
+    ctx.fillStyle = '#ffdd77';
+    const coinText = `Coins ${coins}`;
+    ctx.fillText(coinText, 988 - ctx.measureText(coinText).width, 431);
+
+    ctx.font = '9px sans-serif';
+    const rows = [
+        [`Woodcut ${levelOf('woodcutting')}`, `Attack ${levelOf('attack')}`],
+        [`Mining ${levelOf('mining')}`, `Smithing ${levelOf('smithing')}`],
+        [`Fishing ${levelOf('fishing')}`, `Cooking ${levelOf('cooking')}`],
+        [`Defence ${levelOf('defence')}`, `Magic ${levelOf('magic')}`]
+    ];
+    rows.forEach(([left, right], i) => {
+        const y = 443 + i * 11;
+        ctx.fillStyle = '#e6d6b8';
+        ctx.fillText(left, 813, y);
+        ctx.fillStyle = '#c8b48e';
+        ctx.fillText(right, 906, y);
+    });
+    ctx.fillStyle = '#ffcf76';
+    ctx.fillText(`Lv ${playerLevel()}  STR ${attributes.strength}  VIT ${attributes.vitality}  END ${attributes.endurance}`, 813, 487);
+    const weaponPower = equipment.weapon ? (equipment.weapon.power || 0) : 0;
+    ctx.fillStyle = '#9fd38a';
+    ctx.fillText(`WPN ${weaponPower}  Save ${hasSaveStone() ? 'ON' : 'OFF'}${checkpoint ? '  Fire L' + checkpoint.level : ''}`, 813, 496);
 }
 
 // Back walls of each room, drawn in y-order so players and skeletons pass in front of them.
@@ -2785,7 +2813,7 @@ function showEndingChoice() {
 }
 let endingOpen = false;
 
-// ---------- Dark Souls style attributes (bought with coins/souls, kept when you die) ----------
+// ---------- Dark Souls style attributes (bought with coins, kept when you die) ----------
 const ATTRIBUTE_LIST = [
     { id: 'vitality',     name: 'Vitality',     desc: '+20 max HP' },
     { id: 'endurance',    name: 'Endurance',    desc: '+15 max SP' },
@@ -2794,15 +2822,15 @@ const ATTRIBUTE_LIST = [
     { id: 'intelligence', name: 'Intelligence', desc: '+2 magic damage, +10 MP' },
     { id: 'faith',        name: 'Faith',        desc: 'less damage taken, faster regen' }
 ];
-function soulLevel() {
+function playerLevel() {
     return 1 + Object.values(attributes).reduce((sum, v) => sum + (v - 10), 0);
 }
 function attributeCost(id) {
-    return Math.round(60 * Math.pow(1.16, attributes[id] - 10) + soulLevel() * 4);
+    return Math.round(60 * Math.pow(1.16, attributes[id] - 10) + playerLevel() * 4);
 }
 function levelAttribute(id) {
     const cost = attributeCost(id);
-    if (coins < cost) return showMessage(`You need ${cost} souls (coins)`);
+    if (coins < cost) return showMessage(`You need ${cost} coins`);
     coins -= cost;
     attributes[id]++;
     applyPerks();
@@ -2893,7 +2921,7 @@ function openLevelUp() {
         return el;
     };
     add(menu, 'div', '✦ LEVEL UP ✦', 'text-align:center;font-size:15px;letter-spacing:2px;color:#e89a3c;text-shadow:0 0 10px #8c3b0c;border-bottom:1px solid #6a4e28;padding-bottom:6px;');
-    add(menu, 'div', `SOUL LEVEL ${soulLevel()} &nbsp;·&nbsp; SOULS ${coins}`,
+    add(menu, 'div', `LEVEL ${playerLevel()} &nbsp;·&nbsp; COINS ${coins}`,
         'text-align:center;font-size:10px;color:#c9b48a;margin:6px 0 8px;');
     for (const attr of ATTRIBUTE_LIST) {
         const cost = attributeCost(attr.id), value = attributes[attr.id];
@@ -2901,13 +2929,13 @@ function openLevelUp() {
         const info = add(row, 'div',
             `<div style="font-size:12px;color:#efe0be;">${attr.name} <b style="color:#ffcf76;">${value}</b></div>` +
             `<div style="font-size:9px;color:#9d896c;">${attr.desc}</div>` +
-            `<div style="font-size:10px;color:${coins >= cost ? '#d9a45c' : '#9b4b44'};">${cost} souls</div>`, '');
+            `<div style="font-size:10px;color:${coins >= cost ? '#d9a45c' : '#9b4b44'};">${cost} coins</div>`, '');
         const btn = add(row, 'button', '+',
             'width:30px;height:30px;margin:0;padding:0;font-size:18px;line-height:1;background:' +
             (coins >= cost ? 'linear-gradient(#9c6b28,#5e3d13)' : '#2b211a') +
             ';color:' + (coins >= cost ? '#ffe2a0' : '#6d5a48') + ';border:1px solid #8a6734;border-radius:3px;' +
             'box-shadow:0 0 8px rgba(230,140,40,.2);', () => levelAttribute(attr.id));
-        btn.title = `Raise ${attr.name} for ${cost} souls`;
+        btn.title = `Raise ${attr.name} for ${cost} coins`;
     }
     const footer = add(menu, 'div', '', 'border-top:1px solid #6a4e28;margin-top:8px;padding-top:6px;text-align:center;');
     const btnCss = 'display:block;width:100%;margin:4px 0;padding:5px;font-size:11px;background:#241b15;color:#d8c7a3;border:1px solid #7a5c2e;';
@@ -2943,19 +2971,19 @@ function openSkillTree() {
         parent.appendChild(el);
         return el;
     };
-    add(menu, 'div', `✦ PERKS (${coins} souls)`, 'text-align:center;font-size:13px;color:#e89a3c;letter-spacing:1px;border-bottom:1px solid #6a4e28;padding-bottom:6px;margin-bottom:6px;');
+    add(menu, 'div', `✦ PERKS (${coins} coins)`, 'text-align:center;font-size:13px;color:#e89a3c;letter-spacing:1px;border-bottom:1px solid #6a4e28;padding-bottom:6px;margin-bottom:6px;');
     const small = 'display:block;width:100%;margin:3px 0;padding:4px;font-size:10px;text-align:left;' +
         'background:#211812;color:#d8c7a3;border:1px solid #594427;';
     for (const branch of SKILL_TREE) {
         add(menu, 'b', `${branch.branch} (${branch.skill} ${levelOf(branch.skill)})`, 'font-size:11px;color:#c9b48a;display:block;margin-top:7px;');
         branch.perks.forEach(([id, name, effect], tier) => {
             const locked = !perks[id] && (levelOf(branch.skill) < PERK_LEVELS[tier] || (tier > 0 && !perks[branch.perks[tier - 1][0]]));
-            const price = perks[id] ? 'learned' : `${PERK_COSTS[tier]} souls, lv ${PERK_LEVELS[tier]}`;
+            const price = perks[id] ? 'learned' : `${PERK_COSTS[tier]} coins, lv ${PERK_LEVELS[tier]}`;
             add(menu, 'button', `${name}: ${effect} (${price})`,
                 `${small}opacity:${locked ? 0.45 : 1};${perks[id] ? 'background:#2c4026;color:#9fd38a;' : ''}`, () => buyPerk(branch, tier));
         });
     }
-    add(menu, 'button', `Mastery ${perks.mastery || 0}: +1 damage, +5 HP (${masteryCost()} souls)`, small, buyMastery);
+    add(menu, 'button', `Mastery ${perks.mastery || 0}: +1 damage, +5 HP (${masteryCost()} coins)`, small, buyMastery);
     add(menu, 'button', 'Attributes', 'display:block;width:100%;margin:8px 0 3px;padding:5px;font-size:11px;background:#241b15;color:#d8c7a3;border:1px solid #7a5c2e;', openLevelUp);
     add(menu, 'button', 'Close', 'display:block;width:100%;margin:3px 0;padding:5px;font-size:11px;background:#241b15;color:#d8c7a3;border:1px solid #7a5c2e;', closeMenu);
     document.getElementById('gameScreen').appendChild(menu);
