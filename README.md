@@ -4,7 +4,7 @@
 
 ## Play
 
-https://man1233444.github.io/Isometric-MMO/
+https://man1233444.github.io/Emberhold/
 
 ## About the Game
 
