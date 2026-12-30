@@ -1395,7 +1395,7 @@ function saveProgress() {
     if (!db[activeUsername]) return;
     // pictures are stored as their data text
     db[activeUsername].progress = JSON.stringify({
-        skills, inventory, equipment, coins, bank, quest, perks, economy: 2,
+        skills, inventory, equipment, coins, bank, bankCoins, quest, perks, economy: 2,
         ending: playerEnding, attributes, savedInventory, checkpoint
     }, storeItem);
     saveUsersToStorage(db);
@@ -1416,6 +1416,7 @@ function loadProgress() {
         if (data.attributes) Object.assign(attributes, data.attributes);
         applyPerks();
         bank = data.bank || [];
+        bankCoins = data.bankCoins || 0;
         if (data.quest && data.quest.list === 3) quest = data.quest;   // old quest lists start over
         playerEnding = data.ending || null;
         savedInventory = data.savedInventory || null;
@@ -1891,7 +1892,7 @@ function drawHover() {
 }
 
 // ---------- Town: forge, bank, shop, fishing and cooking ----------
-let coins = 0, bank = [];
+let coins = 0, bank = [], bankCoins = 0;
 let targetStation = null, fishTimer = 0;
 const STATIONS = [
     { type: 'forge', name: 'Forge', x: 11780, y: 11880, color: '#d2501e' },
@@ -2018,6 +2019,110 @@ function openMenu(title, options) {
     document.getElementById('gameScreen').appendChild(menu);
 }
 
+// Quantity picker for banking items, moving coins, and selling stacks at the shop.
+function openAmountPicker(title, max, onConfirm) {
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.id = 'townMenu';
+    menu.style.cssText = 'position:absolute;left:280px;top:150px;width:270px;overflow:auto;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:12px;z-index:9999;';
+    const add = (tag, text, css, action) => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        el.style.cssText = css;
+        if (action) el.onclick = action;
+        menu.appendChild(el);
+        return el;
+    };
+    add('h3', title, 'color:#e89a3c;margin:0 0 8px;border-bottom:1px solid #6a4e28;padding-bottom:6px;font-size:13px;');
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:11px;';
+    const label = document.createElement('span');
+    label.textContent = `Amount (1–${max}):`;
+    row.appendChild(label);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '1';
+    input.max = String(max);
+    input.value = String(max);
+    input.style.cssText = 'width:70px;padding:3px;background:#100d0b;color:#ffe2a0;border:1px solid #8a6734;font-size:12px;';
+    row.appendChild(input);
+    menu.appendChild(row);
+
+    const quick = document.createElement('div');
+    quick.style.cssText = 'display:flex;gap:4px;margin-bottom:8px;';
+    menu.appendChild(quick);
+    const quickBtn = 'flex:1;margin:0;padding:4px;font-size:10px;';
+    for (const [name, value] of [['1', 1], ['Half', Math.max(1, Math.floor(max / 2))], ['Max', max]]) {
+        const b = document.createElement('button');
+        b.textContent = name;
+        b.style.cssText = quickBtn;
+        b.onclick = () => { input.value = String(value); };
+        quick.appendChild(b);
+    }
+    const btn = 'display:block;width:100%;margin:4px 0;padding:6px;font-size:11px;';
+    add('button', 'Confirm', btn, () => {
+        const qty = Math.max(1, Math.min(max, parseInt(input.value, 10) || 1));
+        closeMenu();
+        onConfirm(qty);
+    });
+    add('button', 'Cancel', btn, closeMenu);
+    document.getElementById('gameScreen').appendChild(menu);
+    if (typeof input.focus === 'function') input.focus();
+}
+
+function itemSellPrice(item, qty = item.count || 1) {
+    const unit = item.type === 'weapon' ? (item.power || 12) / 5
+        : item.type === 'armor' ? (item.defence || 0) / 2
+        : (PRICES[item.name] || 1);
+    return Math.floor(unit * qty * (perks.merchant ? 1.5 : 1));
+}
+
+function depositBankItem(i, qty) {
+    const item = inventory[i];
+    if (!item) return;
+    const have = item.count || 1;
+    qty = Math.max(1, Math.min(have, qty));
+    const stack = !item.type && bank.find(b => b && !b.type && b.name === item.name);
+    if (stack) stack.count = (stack.count || 1) + qty;
+    else bank.push(qty === have ? item : Object.assign({}, item, { count: qty }));
+    if (qty === have) inventory[i] = null;
+    else item.count = have - qty;
+    saveProgress();
+}
+
+function withdrawBankItem(n, qty) {
+    const item = bank[n];
+    if (!item) return;
+    const have = item.count || 1;
+    qty = Math.max(1, Math.min(have, qty));
+    const stack = !item.type && inventory.find(x => x && !x.type && x.name === item.name);
+    if (stack) stack.count = (stack.count || 1) + qty;
+    else {
+        const free = inventory.findIndex(x => !x);
+        if (free === -1) return showMessage('Your inventory is full');
+        inventory[free] = qty === have ? item : Object.assign({}, item, { count: qty });
+    }
+    if (qty === have) bank.splice(n, 1);
+    else item.count = have - qty;
+    saveProgress();
+}
+
+function sellInventoryItem(i, qty) {
+    const item = inventory[i];
+    if (!item) return;
+    const have = item.count || 1;
+    qty = Math.max(1, Math.min(have, qty));
+    const price = itemSellPrice(item, qty);
+    coins += price;
+    if (qty === have) inventory[i] = null;
+    else item.count = have - qty;
+    saveProgress();
+    showMessage(`Sold ${item.name} x${qty} for ${price} coins`);
+    openStation('shop');
+}
+
 function openStation(type) {
     const items = inventory.map((item, i) => ({ item, i })).filter(e => e.item);
     if (type === 'forge') {
@@ -2029,28 +2134,36 @@ forgeFee = perks.haggler ? 10 : FORGE_FEE;
 openWeaponStudio();
 return;
     } else if (type === 'bank') {
-        const deposit = items.map(({ item, i }) => [`Deposit ${item.name} x${item.count || 1}`, () => {
-            const same = !item.type && bank.find(b => b.name === item.name);
-            if (same) same.count += item.count; else bank.push(item);
-            inventory[i] = null;
-            openStation('bank');
-        }]);
-        const withdraw = bank.map((item, n) => [`Withdraw ${item.name} x${item.count || 1}`, () => {
-            const free = inventory.findIndex(x => !x);
-            if (free === -1) return showMessage('Your inventory is full');
-            inventory[free] = item;
-            bank.splice(n, 1);
-            openStation('bank');
-        }]);
-        openMenu('Bank', [...deposit, ...withdraw]);
+        const coinOptions = [
+            ...(coins > 0 ? [[`Deposit coins (carrying ${coins})`, () => openAmountPicker('Deposit coins', coins, qty => {
+                coins -= qty;
+                bankCoins += qty;
+                saveProgress();
+                openStation('bank');
+            })]] : []),
+            ...(bankCoins > 0 ? [[`Withdraw coins (bank has ${bankCoins})`, () => openAmountPicker('Withdraw coins', bankCoins, qty => {
+                bankCoins -= qty;
+                coins += qty;
+                saveProgress();
+                openStation('bank');
+            })]] : [])
+        ];
+        const deposit = items.map(({ item, i }) => [`Deposit ${item.name} x${item.count || 1}`, () =>
+            openAmountPicker(`Deposit ${item.name}`, item.count || 1, qty => {
+                depositBankItem(i, qty);
+                openStation('bank');
+            })]);
+        const withdraw = bank.map((item, n) => [`Withdraw ${item.name} x${item.count || 1}`, () =>
+            openAmountPicker(`Withdraw ${item.name}`, item.count || 1, qty => {
+                withdrawBankItem(n, qty);
+                openStation('bank');
+            })]);
+        openMenu(`Bank: ${bankCoins} coins stored · You carry ${coins}`, [...coinOptions, ...deposit, ...withdraw]);
     } else if (type === 'shop') {
         const sell = items.map(({ item, i }) => {
-            const price = Math.floor((item.type === 'weapon' ? (item.power || 12) / 5 : item.type === 'armor' ? item.defence / 2 : (PRICES[item.name] || 1) * item.count) * (perks.merchant ? 1.5 : 1));
-            return [`Sell ${item.name} x${item.count || 1} for ${price} coins`, () => {
-                coins += price;
-                inventory[i] = null;
-                openStation('shop');
-            }];
+            const price = itemSellPrice(item);
+            return [`Sell ${item.name} x${item.count || 1} for ${price} coins`, () =>
+                openAmountPicker(`Sell ${item.name}`, item.count || 1, qty => sellInventoryItem(i, qty))];
         });
         openMenu(`Shop: you have ${coins} coins`, [
             ['Buy Bread (10 coins)', () => {
