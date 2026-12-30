@@ -1,6 +1,6 @@
 # Emberhold
 
-**Emberhold** is a free, browser-based isometric MMORPG where players share the same living world. Explore a peaceful overworld, gather resources, build your strength, and descend into dangerous dungeons filled with skeletons, loot, and bonfire checkpoints.
+**Emberhold** is a free, browser-based isometric RPG. Explore a wide overworld, gather resources, build your strength, and descend into dangerous dungeons filled with skeletons, loot, and bonfire checkpoints.
 
 ## Play
 
@@ -8,13 +8,13 @@ https://man1233444.github.io/Isometric-MMO/
 
 ## About the Game
 
-Emberhold drops you into a shared online world with your own account and character. Start in a safe town, chop trees, mine ore, fish, cook food, and craft your own weapons and armor. When you're ready, enter dungeon buildings scattered across the island and fight through maze-like dungeon levels that grow harder the deeper you go.
+Emberhold drops you into an isometric world with your own character and save. Start in a safe town, chop trees, mine ore, fish, cook food, and craft your own weapons and armor. When you're ready, enter dungeon buildings scattered across the island and fight through maze-like dungeon levels that grow harder the deeper you go.
 
 The game mixes cozy gathering and progression with risky dungeon crawling. Rest at dungeon bonfires to save your progress and set a respawn point, level up your attributes in a Dark Souls–style stat screen, and protect your hard-earned loot with a Save Stone from the shop.
 
 ## Features
 
-- **Shared online world** – Create an account, log in, and play in the same world as other players.
+- **Accounts and saves** – Create an account to keep your character, gear, coins, and progress.
 - **Isometric exploration** – Wander an open overworld with a town, resources, caves, and dungeon entrances.
 - **Skills and progression** – Train Woodcutting, Attack, Mining, Smithing, Fishing, Cooking, Defence, and Magic.
 - **Dark Souls–style leveling** – Spend coins to raise attributes like Vitality, Endurance, Strength, Dexterity, Intelligence, and Faith.
