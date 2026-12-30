@@ -983,16 +983,29 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
     for (const rock of activeRocks) drawRockLabel(rock, cameraX, cameraY);
     ctx.restore();
 
-    // PART 7: Mini-Map Radar Rendering
-    ctx.strokeStyle = '#cccccc'; ctx.lineWidth = 10; ctx.strokeRect(0, 0, GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT);
-    ctx.fillStyle = '#4e3b2b'; ctx.fillRect(800, 0, 200, 600); 
-    ctx.strokeStyle = '#2d2218'; ctx.lineWidth = 4; ctx.strokeRect(800, 0, 200, 600);
+    // PART 7: Right-hand dark gothic HUD (minimap, equipment, inventory, stats, bars)
+    ctx.strokeStyle = '#8a6734'; ctx.lineWidth = 10; ctx.strokeRect(0, 0, GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT);
+    const sidebarGrad = ctx.createLinearGradient(800, 0, 800, 600);
+    sidebarGrad.addColorStop(0, '#17110d');
+    sidebarGrad.addColorStop(0.5, '#110d0a');
+    sidebarGrad.addColorStop(1, '#17110d');
+    ctx.fillStyle = sidebarGrad; ctx.fillRect(800, 0, 200, 600);
+    ctx.strokeStyle = '#070504'; ctx.lineWidth = 4; ctx.strokeRect(800, 0, 200, 600);
+    ctx.strokeStyle = '#8a6734'; ctx.lineWidth = 1; ctx.strokeRect(802, 2, 196, 596);
+    const emberWash = ctx.createLinearGradient(800, 0, 800, 140);
+    emberWash.addColorStop(0, 'rgba(190,85,20,.10)');
+    emberWash.addColorStop(1, 'rgba(190,85,20,0)');
+    ctx.fillStyle = emberWash; ctx.fillRect(802, 2, 196, 140);
+    ctx.strokeStyle = '#5c4426'; ctx.lineWidth = 1;
+    for (const y of [132, 275, 418, 500]) {
+        ctx.beginPath(); ctx.moveTo(810, y); ctx.lineTo(990, y); ctx.stroke();
+    }
 
     const miniMapX = 900, miniMapY = 70, miniMapRadius = 50; 
     const scaleFactor = 0.04;
     
     ctx.save(); ctx.beginPath(); ctx.arc(miniMapX, miniMapY, miniMapRadius, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#112211'; ctx.fillRect(miniMapX - miniMapRadius, miniMapY - miniMapRadius, miniMapRadius * 2, miniMapRadius * 2);
+    ctx.fillStyle = '#0a100c'; ctx.fillRect(miniMapX - miniMapRadius, miniMapY - miniMapRadius, miniMapRadius * 2, miniMapRadius * 2);
 
     // Blue safe zone / campsite marker (town radius 340 around 12000,12000)
     const safeX = miniMapX + (12000 - playerX) * scaleFactor;
@@ -1046,18 +1059,19 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
     }
 
     ctx.beginPath(); ctx.arc(miniMapX, miniMapY, 2.5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.restore();
-    ctx.beginPath(); ctx.arc(miniMapX, miniMapY, miniMapRadius, 0, Math.PI * 2); ctx.strokeStyle = '#cd9b1d'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = '#55bbff'; ctx.font = 'bold 10px sans-serif'; ctx.fillText('SAFE', 956, 74);
+    ctx.beginPath(); ctx.arc(miniMapX, miniMapY, miniMapRadius, 0, Math.PI * 2); ctx.strokeStyle = '#a67c3d'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(miniMapX, miniMapY, miniMapRadius - 4, 0, Math.PI * 2); ctx.strokeStyle = '#3c2c19'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#7ec8ff'; ctx.font = 'bold 10px Georgia, serif'; ctx.fillText('SAFE', 956, 74);
 
     // PART 8: Equipment Slots & Preview Rendering
-    ctx.fillStyle = '#cd9b1d';
-    ctx.font = '11px sans-serif';
-    ctx.fillText('EQUIPMENT', 835, 140);
+    ctx.fillStyle = '#e89a3c';
+    ctx.font = 'bold 10px Georgia, serif';
+    ctx.fillText('EQUIPMENT', 835, 144);
 
-    ctx.fillStyle = '#2d1e12';
+    ctx.fillStyle = '#16110d';
     ctx.fillRect(860, 150, 80, 110);
-    ctx.strokeStyle = '#5c4033';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#8a6734';
+    ctx.lineWidth = 1;
     ctx.strokeRect(860, 150, 80, 110);
 
     const previewWidth = 48, previewHeight = 64;
@@ -1085,15 +1099,15 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
 
     for (let i = 0; i < eqSlots.length; i++) {
         let slot = eqSlots[i];
-        ctx.fillStyle = '#2d1e12';
+        ctx.fillStyle = '#16110d';
         ctx.fillRect(slot.x, slot.y, 34, 34);
-        ctx.strokeStyle = '#5c4033';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#8a6734';
+        ctx.lineWidth = 1;
         ctx.strokeRect(slot.x, slot.y, 34, 34);
         
         if (!slot.item) {
-            ctx.fillStyle = '#6b513c';
-            ctx.font = '10px sans-serif';
+            ctx.fillStyle = '#9b8262';
+            ctx.font = '10px Georgia, serif';
             ctx.fillText(slot.label, slot.x + 13, slot.y + 21);
         } else {
             if (slot.item.iconImage && slot.item.iconImage.complete) {
@@ -1107,9 +1121,9 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
     }
 
     // PART 9: Inventory Grid & Persistent Stats Bars
-    ctx.fillStyle = '#cd9b1d';
-    ctx.font = '11px sans-serif';
-    ctx.fillText('INVENTORY', 835, 280);
+    ctx.fillStyle = '#e89a3c';
+    ctx.font = 'bold 10px Georgia, serif';
+    ctx.fillText('INVENTORY', 835, 288);
 
     const startX = 820, startY = 295, slotSize = 36, gap = 6, cols = 4;
 
@@ -1118,11 +1132,13 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
         let sx = startX + col * (slotSize + gap);
         let sy = startY + row * (slotSize + gap);
 
-        ctx.fillStyle = '#2d1e12';
+        ctx.fillStyle = '#16110d';
         ctx.fillRect(sx, sy, slotSize, slotSize);
-        ctx.strokeStyle = '#5c4033';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#8a6734';
+        ctx.lineWidth = 1;
         ctx.strokeRect(sx, sy, slotSize, slotSize);
+        ctx.fillStyle = 'rgba(255,190,100,.06)';
+        ctx.fillRect(sx + 1, sy + 1, slotSize - 2, 2);
 
         let item = inventory[i];
         if (item) {
@@ -1169,21 +1185,25 @@ hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2)
         let stat = window.gameStats[i];
         let barX = 855, barW = 125, barH = 14;
 
-        ctx.fillStyle = '#cd9b1d';
-        ctx.font = '10px sans-serif';
+        ctx.fillStyle = '#e89a3c';
+        ctx.font = 'bold 10px Georgia, serif';
         ctx.fillText(stat.label, 822, stat.y + 11);
 
-        ctx.fillStyle = '#1d130c';
+        ctx.fillStyle = '#0c0907';
         ctx.fillRect(barX, stat.y, barW, barH);
-        ctx.strokeStyle = '#5c4033';
+        ctx.strokeStyle = '#8a6734';
         ctx.lineWidth = 1;
         ctx.strokeRect(barX, stat.y, barW, barH);
 
         let fillWidth = (stat.current / stat.max) * (barW - 2);
-        ctx.fillStyle = stat.color;
+        const barColors = [['#8e231b', '#d84c38'], ['#256e34', '#57c262'], ['#244f8f', '#5b9ce0']];
+        const [dark, bright] = barColors[i] || ['#5c4033', '#cd9b1d'];
+        ctx.fillStyle = dark;
         ctx.fillRect(barX + 1, stat.y + 1, fillWidth, barH - 2);
+        ctx.fillStyle = bright;
+        ctx.fillRect(barX + 1, stat.y + 1, fillWidth, 3);
 
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#f2e5c8';
         ctx.font = '9px sans-serif';
         ctx.fillText(`${Math.max(0, Math.floor(stat.current))}/${stat.max}`, barX + 38, stat.y + 11);
     }
@@ -1646,18 +1666,20 @@ function drawBonfire(spot, cameraX, cameraY) {
 
 // Actual skill levels, attributes and gear/save status shown below the inventory.
 function drawStatusPanel() {
-    ctx.fillStyle = 'rgba(20, 14, 10, .85)';
-    ctx.fillRect(808, 419, 186, 80);
-    ctx.strokeStyle = '#5c4033';
+    ctx.fillStyle = '#14100c';
+    ctx.fillRect(808, 421, 186, 76);
+    ctx.strokeStyle = '#6a4e28';
     ctx.lineWidth = 1;
-    ctx.strokeRect(808, 419, 186, 80);
+    ctx.strokeRect(808, 421, 186, 76);
+    ctx.fillStyle = 'rgba(190,85,20,.07)';
+    ctx.fillRect(809, 422, 184, 15);
 
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillStyle = '#cd9b1d';
-    ctx.fillText('LEVELS & STATS', 813, 431);
+    ctx.font = 'bold 9px Georgia, serif';
+    ctx.fillStyle = '#e89a3c';
+    ctx.fillText('LEVELS & STATS', 813, 432);
     ctx.fillStyle = '#ffdd77';
     const coinText = `Coins ${coins}`;
-    ctx.fillText(coinText, 988 - ctx.measureText(coinText).width, 431);
+    ctx.fillText(coinText, 989 - ctx.measureText(coinText).width, 432);
 
     ctx.font = '9px sans-serif';
     const rows = [
@@ -1667,17 +1689,19 @@ function drawStatusPanel() {
         [`Defence ${levelOf('defence')}`, `Magic ${levelOf('magic')}`]
     ];
     rows.forEach(([left, right], i) => {
-        const y = 443 + i * 11;
+        const y = 442 + i * 10;
         ctx.fillStyle = '#e6d6b8';
         ctx.fillText(left, 813, y);
         ctx.fillStyle = '#c8b48e';
         ctx.fillText(right, 906, y);
     });
+    ctx.strokeStyle = '#43331f';
+    ctx.beginPath(); ctx.moveTo(812, 478); ctx.lineTo(990, 478); ctx.stroke();
     ctx.fillStyle = '#ffcf76';
-    ctx.fillText(`Lv ${playerLevel()}  STR ${attributes.strength}  VIT ${attributes.vitality}  END ${attributes.endurance}`, 813, 487);
+    ctx.fillText(`Lv ${playerLevel()}  STR ${attributes.strength}  VIT ${attributes.vitality}  END ${attributes.endurance}`, 813, 486);
     const weaponPower = equipment.weapon ? (equipment.weapon.power || 0) : 0;
     ctx.fillStyle = '#9fd38a';
-    ctx.fillText(`WPN ${weaponPower}  Save ${hasSaveStone() ? 'ON' : 'OFF'}${checkpoint ? '  Fire L' + checkpoint.level : ''}`, 813, 496);
+    ctx.fillText(`WPN ${weaponPower}  Save ${hasSaveStone() ? 'ON' : 'OFF'}${checkpoint ? '  Fire L' + checkpoint.level : ''}`, 813, 495);
 }
 
 // Back walls of each room, drawn in y-order so players and skeletons pass in front of them.
@@ -1920,14 +1944,17 @@ function openMenu(title, options) {
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
-    menu.style.cssText = 'position:absolute;left:230px;top:80px;width:340px;max-height:440px;overflow:auto;background:#2d1e12;border:3px solid #cd9b1d;padding:10px;z-index:9999;';
+    menu.style.cssText = 'position:absolute;left:230px;top:80px;width:340px;max-height:440px;overflow:auto;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:10px;z-index:9999;';
     const heading = document.createElement('h3');
     heading.textContent = title;
+    heading.style.cssText = 'color:#e89a3c;margin:0 0 8px;border-bottom:1px solid #6a4e28;padding-bottom:6px;font-size:15px;';
     menu.appendChild(heading);
     for (const [label, action] of [...options, ['Close', closeMenu]]) {
         const b = document.createElement('button');
         b.textContent = label;
-        b.style.cssText = 'display:block;width:100%;margin:0 0 6px;';
+        b.style.cssText = 'display:block;width:100%;margin:0 0 6px;text-align:left;font-size:11px;';
         b.onclick = action;
         menu.appendChild(b);
     }
@@ -3104,7 +3131,9 @@ function openTownMap() {
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
-    menu.style.cssText = 'position:absolute;left:220px;top:10px;width:360px;background:#2d1e12;border:3px solid #cd9b1d;padding:8px;z-index:9999;';
+    menu.style.cssText = 'position:absolute;left:220px;top:10px;width:360px;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:8px;z-index:9999;';
     const picture = document.createElement('canvas');
     picture.width = 320;
     picture.height = 480;
