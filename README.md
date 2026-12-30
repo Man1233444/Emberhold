@@ -2,6 +2,8 @@
 
 **Emberhold** is a free, browser-based isometric RPG. Explore a wide overworld, gather resources, build your strength, and descend into dangerous dungeons filled with skeletons, loot, and bonfire checkpoints.
 
+![Emberhold gameplay](screenshot.png)
+
 ## Play
 
 https://man1233444.github.io/Emberhold/
