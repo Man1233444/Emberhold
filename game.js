@@ -16,6 +16,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (canvas) {
         ctx = canvas.getContext('2d');
     }
+    if (typeof musicButtonLabel === 'function') musicButtonLabel();
 });
 
 const GAME_VIEW_WIDTH = 800;
@@ -589,6 +590,61 @@ function openWeaponStudio() {
         }
     }
 }
+
+// ---------- Background music: overworld waltz, dungeon cave theme ----------
+const MUSIC_TRACKS = {
+    world:   encodeURIComponent('Otto Halmén - Sylvan Waltz.mp3'),
+    dungeon: 'nuclear_cave.mp3'
+};
+let musicPlayers = null, currentTrack = null, musicUnlocked = false, musicMuted = false;
+try { musicMuted = localStorage.getItem('mmo_music_muted') === '1'; } catch (e) {}
+
+function musicButtonLabel() {
+    const btn = typeof document !== 'undefined' && document.getElementById('musicToggle');
+    if (btn) btn.textContent = musicMuted ? '♪ OFF' : '♪ ON';
+}
+
+function toggleMusic() {
+    musicMuted = !musicMuted;
+    try { localStorage.setItem('mmo_music_muted', musicMuted ? '1' : '0'); } catch (e) {}
+    musicButtonLabel();
+    updateMusic();
+}
+
+function updateMusic() {
+    if (typeof Audio === 'undefined') return;
+    if (!musicPlayers) {
+        musicPlayers = {};
+        for (const [name, src] of Object.entries(MUSIC_TRACKS)) {
+            const audio = new Audio(src);
+            audio.loop = true;
+            audio.preload = 'auto';
+            audio.volume = name === 'world' ? 0.45 : 0.4;
+            musicPlayers[name] = audio;
+        }
+    }
+    const desired = musicMuted ? null : ((builtDungeon || builtCave) ? 'dungeon' : 'world');
+    for (const [name, audio] of Object.entries(musicPlayers)) {
+        if (name !== desired && !audio.paused) audio.pause();
+    }
+    if (desired && musicUnlocked) {
+        const audio = musicPlayers[desired];
+        if (audio.paused) {
+            const p = audio.play();
+            if (p && p.catch) p.catch(() => {});   // browser autoplay policy
+        }
+    }
+}
+
+function unlockMusic() {
+    musicUnlocked = true;
+    updateMusic();
+}
+if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', unlockMusic, { passive: true });
+    document.addEventListener('keydown', unlockMusic, { passive: true });
+}
+if (typeof window !== 'undefined') window.toggleMusic = toggleMusic;
 
 // PART 4: Tile & Terrain Rendering Loop
 const TILE_W = 256; 
@@ -1281,6 +1337,7 @@ gainXp('defence', 5);
         })), playerX, playerY);
     }
 
+    updateMusic();
     requestAnimationFrame(gameLoop);
 }
 // ---------- Skills and saving ----------
