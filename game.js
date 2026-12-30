@@ -1,5 +1,6 @@
 // PART 1: Core Setup, Globals, and Asset Declarations
 let canvas, ctx;
+let attributes = { vitality: 10, endurance: 10, strength: 10, dexterity: 10, intelligence: 10, faith: 10 };
 
 // Global Stats Object attached directly to window so it's bulletproof and persistent
 if (!window.gameStats) {
@@ -636,7 +637,7 @@ if (!ctx) {
             if (c.x < cameraX - TILE_W || c.x > cameraX + GAME_VIEW_WIDTH + TILE_W
                 || c.y < cameraY - TILE_H || c.y > cameraY + GAME_VIEW_HEIGHT + TILE_H) continue;
             drawDungeonFloorTile(builtDungeon, gx, gy, screenX, screenY);
-            const oreRock = activeRocks.find(r => !r.exit && !r.entrance && !r.descend &&
+            const oreRock = activeRocks.find(r => !r.exit && !r.entrance && !r.descend && !r.bonfire &&
                 Math.abs(c.x - r.x) / (TILE_W / 2) + Math.abs(c.y - r.y) / (TILE_H / 2) <= 1);
             if (oreRock) oreFloorTiles.push({ rock: oreRock, screenX, screenY });
         }
@@ -812,6 +813,8 @@ const aim = navAim();
         for (const w of visibleDungeonWalls(cameraX, cameraY)) renderQueue.push({ type: 'dungeonwall', ySortValue: w.ySort, data: w });
         const exit = builtDungeon.spots.find(s => s.exit);
         if (exit) renderQueue.push({ type: 'dungeonexit', ySortValue: exit.y, data: exit });
+        for (const s of builtDungeon.spots) if (s.bonfire)
+            renderQueue.push({ type: 'bonfire', ySortValue: s.y, data: s });
         for (const s of builtDungeon.spots) if (s.descend && descendUnlocked(s))
             renderQueue.push({ type: 'descend', ySortValue: s.y, data: s });
     } else {
@@ -958,6 +961,9 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
         }
         else if (renderQueue[i].type === 'descend') {
             drawDungeonDescend(renderQueue[i].data, cameraX, cameraY);
+        }
+        else if (renderQueue[i].type === 'bonfire') {
+            drawBonfire(renderQueue[i].data, cameraX, cameraY);
         }
     else {
         let t = renderQueue[i].data;
@@ -1164,7 +1170,8 @@ let lastHpRegenTick = 0;
 const hp = window.gameStats[0];
 const hpDt = Math.min(0.1, (Date.now() - (lastHpRegenTick || Date.now())) / 1000);
 lastHpRegenTick = Date.now();
-hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2));
+hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2)
+    * (1 + Math.max(0, attributes.faith - 10) * 0.03));
 
     for (let i = 0; i < window.gameStats.length; i++) {
         let stat = window.gameStats[i];
@@ -1233,7 +1240,8 @@ hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2));
             slime.cooldown = slime.hard ? (slime.boss ? 48 : 54) : 70; // dungeon skeletons strike more often
             slime.attackAt = Date.now();
             const raw = slime.damage || MONSTERS[slime.kind].damage;
-window.gameStats[0].current -= Math.max(1, raw - Math.floor((armorDefence() + levelOf('defence')) / 4) - (perks.thickskin ? 2 : 0));
+window.gameStats[0].current -= Math.max(1, raw - Math.floor((armorDefence() + levelOf('defence')) / 4)
+    - Math.floor((attributes.faith - 10) / 2) - (perks.thickskin ? 2 : 0));
 gainXp('defence', 5);
             if (window.gameStats[0].current <= 0) die('You were defeated!');
         }
@@ -1285,6 +1293,9 @@ function gainXp(skill, amount) {
 }
 
 let deadForever = false;
+let savedInventory = null;     // kept while a Save Stone is carried in the inventory
+let checkpoint = null;         // last dungeon bonfire rested at
+let playerEnding = null;
 // Offline permanent death; net.js replaces this with the server-backed version online.
 window.finalDeath = function () {
     const db = getUsersFromStorage();
@@ -1294,38 +1305,52 @@ window.finalDeath = function () {
     }
 };
 
+const reviveItem = (key, value) => {
+    if (!value || !value.picture) return value;
+    const img = new Image();
+    img.src = value.picture;
+    return img;
+};
+const storeItem = (key, value) => value instanceof HTMLImageElement ? { picture: value.src } : value;
+
+const hasSaveStone = () => inventory.some(x => x && x.name === 'Save Stone');
+function updateSavedInventory() {
+    if (!hasSaveStone()) { savedInventory = null; return; }
+    savedInventory = JSON.stringify(inventory, storeItem);
+}
+
 function saveProgress() {
     if (deadForever) return;
+    updateSavedInventory();
     const db = getUsersFromStorage();
     if (!db[activeUsername]) return;
     // pictures are stored as their data text
-    db[activeUsername].progress = JSON.stringify({ skills, inventory, equipment, coins, bank, quest, perks, economy: 2, ending: playerEnding },
-        (key, value) => value instanceof HTMLImageElement ? { picture: value.src } : value);
+    db[activeUsername].progress = JSON.stringify({
+        skills, inventory, equipment, coins, bank, quest, perks, economy: 2,
+        ending: playerEnding, attributes, savedInventory, checkpoint
+    }, storeItem);
     saveUsersToStorage(db);
 }
 
-let playerEnding = null;
 function loadProgress() {
     progressLoaded = true;
     const user = getUsersFromStorage()[activeUsername];
     if (user && user.dead) { deadForever = true; return; }
     if (user && user.progress) {
-        const data = JSON.parse(user.progress, (key, value) => {
-            if (!value || !value.picture) return value;
-            const img = new Image();
-            img.src = value.picture;
-            return img;
-        });
+        const data = JSON.parse(user.progress, reviveItem);
         Object.assign(skills, data.skills);
         inventory = data.inventory;
         equipment = data.equipment;
         coins = data.coins || 0;
         perks = data.perks || {};
         if (data.economy !== 2) { perks = {}; coins = 0; }   // fresh start for the new prices
+        if (data.attributes) Object.assign(attributes, data.attributes);
         applyPerks();
         bank = data.bank || [];
         if (data.quest && data.quest.list === 3) quest = data.quest;   // old quest lists start over
         playerEnding = data.ending || null;
+        savedInventory = data.savedInventory || null;
+        checkpoint = data.checkpoint || null;
     }
     setInterval(saveProgress, 2000);
 }
@@ -1409,8 +1434,9 @@ targetSlime = getActiveSlimes().find(s => s.hp > 0 && Math.hypot(x - s.x, y - (s
     const rock = getActiveRocks().find(r => !r.respawn
         && (!r.descend || descendUnlocked(r)) && Math.hypot(x - r.x, y - r.y) <= 45);
     if (rock) {
-        const need = (rock.exit || rock.descend) ? 0 : MATERIALS[rock.ore].mine;
-        if (rock.inside && !rock.exit && !rock.descend && levelOf('mining') < need) return showMessage(`You need Mining level ${need} for ${rock.ore}`);
+        const need = (rock.exit || rock.descend || rock.bonfire) ? 0 : MATERIALS[rock.ore].mine;
+        if (rock.inside && !rock.exit && !rock.descend && !rock.bonfire && levelOf('mining') < need)
+            return showMessage(`You need Mining level ${need} for ${rock.ore}`);
         targetRock = rock;
         targetX = rock.x;
         targetY = rock.y + 30;
@@ -1450,7 +1476,8 @@ function updateActions() {
         const cost = wand ? (perks.thrift ? 6 : MP_PER_CAST) : SP_PER_HIT;
         if (stat.current < cost) return showMessage(wand ? 'Not enough MP' : 'Too tired to attack');
         stat.current -= cost;
-        attackTimer = Math.round((wand ? 60 : 36) * (perks.frenzy ? 0.75 : 1));
+        attackTimer = Math.round((wand ? 60 : 36) * (perks.frenzy ? 0.75 : 1)
+            * (1 - Math.min(0.4, (attributes.dexterity - 10) * 0.008)));
         if (wand) {
             bolts.push({ x: playerX, y: playerY - 24, target: s, damage: equipment.weapon.power + levelOf('magic') + magicBonus(), angle: 0 });
         } else {
@@ -1469,11 +1496,15 @@ function updateActions() {
     if (targetRock && targetRock.exit && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         if (builtCave) leaveCave(); else leaveDungeon();
     }
+    if (targetRock && targetRock.bonfire && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
+        targetRock = null;
+        restAtBonfire();
+    }
     if (targetRock && targetRock.descend && descendUnlocked(targetRock)
         && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         descendDungeon();
     }
-    if (targetRock && !targetRock.exit && !targetRock.entrance && !targetRock.descend
+    if (targetRock && !targetRock.exit && !targetRock.entrance && !targetRock.descend && !targetRock.bonfire
         && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         currentDirection = 3;
         if (++mineTimer < Math.max(40, 90 - levelOf('mining')) * (perks.miner ? 0.7 : 1)) return;
@@ -1578,6 +1609,47 @@ function drawDungeonDescend(spot, cameraX, cameraY) {
     ctx.fillText(label, x - ctx.measureText(label).width / 2 + 1, y - 38);
     ctx.fillStyle = '#ffcc66';
     ctx.fillText(label, x - ctx.measureText(label).width / 2, y - 39);
+}
+
+// Dark Souls style bonfire in the dungeon: a planted sword and a warm ember flame.
+function drawBonfire(spot, cameraX, cameraY) {
+    const x = spot.x - cameraX, y = spot.y - cameraY;
+    if (x < -160 || x > GAME_VIEW_WIDTH + 160 || y < -160 || y > GAME_VIEW_HEIGHT + 160) return;
+    const t = Date.now() / 180;
+    const glow = ctx.createRadialGradient(x, y - 18, 4, x, y - 18, 72);
+    glow.addColorStop(0, 'rgba(255,150,45,.42)');
+    glow.addColorStop(0.5, 'rgba(210,80,20,.16)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(x, y - 18, 72, 0, Math.PI * 2); ctx.fill();
+    // ash mound and embers
+    ctx.fillStyle = '#2a201a';
+    ctx.beginPath(); ctx.ellipse(x, y, 30, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5b3b24';
+    ctx.beginPath(); ctx.ellipse(x, y - 2, 22, 9, 0, 0, Math.PI * 2); ctx.fill();
+    // sword planted through the coals
+    ctx.strokeStyle = '#8c7a63'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x, y - 46); ctx.stroke();
+    ctx.strokeStyle = '#b99a5b'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x - 11, y - 24); ctx.lineTo(x + 11, y - 24); ctx.stroke();
+    // flickering flame
+    const flick = Math.sin(t) * 3, flick2 = Math.cos(t * 1.4) * 2;
+    ctx.fillStyle = '#d84d12';
+    ctx.beginPath(); ctx.moveTo(x - 14, y - 4);
+    ctx.quadraticCurveTo(x - 10 + flick, y - 30, x + flick2, y - 42 - flick);
+    ctx.quadraticCurveTo(x + 12 + flick, y - 28, x + 14, y - 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff9d2e';
+    ctx.beginPath(); ctx.moveTo(x - 8, y - 4);
+    ctx.quadraticCurveTo(x - 5 + flick, y - 22, x + flick2, y - 32);
+    ctx.quadraticCurveTo(x + 7 + flick, y - 20, x + 8, y - 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffe29a';
+    ctx.beginPath(); ctx.ellipse(x + flick2 * 0.5, y - 10, 4, 8, 0, 0, Math.PI * 2); ctx.fill();
+    const label = 'Bonfire (rest)';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillStyle = '#000';
+    ctx.fillText(label, x - ctx.measureText(label).width / 2 + 1, y + 24);
+    ctx.fillStyle = '#ffb85c';
+    ctx.fillText(label, x - ctx.measureText(label).width / 2, y + 23);
 }
 
 // Back walls of each room, drawn in y-order so players and skeletons pass in front of them.
@@ -1868,12 +1940,22 @@ return;
                 openStation('shop');
             }];
         });
-        openMenu(`Shop: you have ${coins} coins`, [['Buy Bread (10 coins)', () => {
-            if (coins < 10) return showMessage('Not enough coins');
-            if (!addItemToInventory('Bread', 1)) return showMessage('Your inventory is full');
-            coins -= 10;
-            openStation('shop');
-        }], ...potionOffers(), ...sell]);
+        openMenu(`Shop: you have ${coins} coins`, [
+            ['Buy Bread (10 coins)', () => {
+                if (coins < 10) return showMessage('Not enough coins');
+                if (!addItemToInventory('Bread', 1)) return showMessage('Your inventory is full');
+                coins -= 10;
+                openStation('shop');
+            }],
+            [`Buy Save Stone: saves all your inventory while in your inventory (${USABLES['Save Stone'].price} coins)`, () => {
+                const price = USABLES['Save Stone'].price;
+                if (coins < price) return showMessage('Not enough coins');
+                if (!addItemToInventory('Save Stone', 1)) return showMessage('Your inventory is full');
+                coins -= price;
+                updateSavedInventory();
+                openStation('shop');
+            }],
+            ...potionOffers(), ...sell]);
     } else if (type === 'quest') {
         openQuest();
     } else if (type === 'fire') {
@@ -2203,7 +2285,8 @@ function updateRunning() {
     else sp.current = Math.min(sp.max, sp.current + (perks.tireless ? 0.16 : 0.08));
     mp.current = Math.min(mp.max, mp.current + (perks.flow ? 0.1 : 0.05));
     if (sp.current < 1) running = false;
-    moveSpeed = (running ? RUN_SPEED : WALK_SPEED) * (perks.swift ? 1.15 : 1) * (boosted('speed') ? 1.25 : 1);
+    moveSpeed = (running ? RUN_SPEED : WALK_SPEED) * (perks.swift ? 1.15 : 1)
+        * (1 + Math.min(0.3, (attributes.dexterity - 10) * 0.005)) * (boosted('speed') ? 1.25 : 1);
     runButton.textContent = `Run: ${running ? 'On' : 'Off'}`;
 }
 
@@ -2460,6 +2543,12 @@ function buildDungeon(d, level = 1) {
     const c = worldOf(exitWall.gx, exitWall.gy);
     const wallX = exitWall.col === 0 ? c.x - 128 : c.x;
     const wallY = c.y - 128;
+    // Dark Souls style bonfire in the start hall: rest to save and set your respawn point.
+    const fire = worldOf(spawnCell.gx, spawnCell.gy - 1);
+    spots.push({
+        id: `ds:${suffix}${d.id}:bonfire`, x: fire.x, y: fire.y,
+        ore: d.ore, respawn: 0, inside: true, bonfire: true
+    });
     // No mineable ore veins in dungeons: skeletons drop the ore instead.
     spots.push({
         id: `ds:${suffix}${d.id}:exit`, x: wallX + 64, y: wallY + 96,
@@ -2608,19 +2697,55 @@ function drawDurability() {
 }
 
 
-// Dying loses your backpack and coins. Worn armor, your weapon and the bank are safe.
+// Dying loses your backpack and coins, unless a Save Stone kept your inventory.
+// Worn armor, your weapon, the bank and attributes are safe; a dungeon bonfire
+// lets you wake back up inside the dungeon instead of in town.
 function die(reason) {
-    const hp = window.gameStats[0];
+    const [hp, sp, mp] = window.gameStats;
+    const cp = checkpoint;
+    const backup = hasSaveStone() ? savedInventory : null;
     hp.current = hp.max;
+    sp.current = sp.max;
+    mp.current = mp.max;
     inventory.fill(null);
     coins = perks.laststand ? Math.floor(coins / 2) : 0;
     bolts.length = 0;
     fishingSpot = false;
-    dungeonLevel = 1;
+    dungeonLevel = cp ? cp.level : 1;
     closeMenu();
-    teleport(12000, 12000);
+    let wokeAtBonfire = false;
+    if (cp) {
+        const base = getDungeons().find(d => d.id === cp.baseId);
+        if (base) {
+            dungeonReturn = Object.assign({}, cp.returnPos || { x: base.x, y: base.y + 70 });
+            const inside = buildDungeon(base, cp.level);
+            teleport(inside.spawn.x, inside.spawn.y);
+            wokeAtBonfire = true;
+        }
+    }
+    if (!wokeAtBonfire) teleport(12000, 12000);
+    if (backup) {
+        try { inventory = JSON.parse(backup, reviveItem); } catch (e) { console.error(e); }
+    }
     saveProgress();
-    showMessage(`${reason} You lost your backpack and coins.`);
+    showMessage(`${reason} ${wokeAtBonfire ? 'You awoke at the dungeon bonfire.' : 'You returned to the safe town.'}` +
+        (backup ? ' Your Save Stone kept all your items!' : ' You lost your backpack and coins.'));
+}
+
+function restAtBonfire() {
+    const [hp, sp, mp] = window.gameStats;
+    hp.current = hp.max;
+    sp.current = sp.max;
+    mp.current = mp.max;
+    checkpoint = {
+        baseId: builtDungeon.baseId || builtDungeon.id,
+        level: dungeonLevel,
+        returnPos: Object.assign({}, dungeonReturn)
+    };
+    updateSavedInventory();
+    saveProgress();
+    showMessage('You rested at the dungeon bonfire. Progress saved — you will wake here if you die.');
+    openLevelUp();
 }
 
 // Beating the Final Boss wins the game: return to the safe town, or die forever.
@@ -2643,6 +2768,7 @@ function showEndingChoice() {
         overlay.remove();
         endingOpen = false;
         playerEnding = 'returned';
+        checkpoint = null;
         dungeonLevel = 1;
         builtDungeon = null;
         teleport(12000, 12000);
@@ -2658,6 +2784,32 @@ function showEndingChoice() {
     };
 }
 let endingOpen = false;
+
+// ---------- Dark Souls style attributes (bought with coins/souls, kept when you die) ----------
+const ATTRIBUTE_LIST = [
+    { id: 'vitality',     name: 'Vitality',     desc: '+20 max HP' },
+    { id: 'endurance',    name: 'Endurance',    desc: '+15 max SP' },
+    { id: 'strength',     name: 'Strength',     desc: '+2 melee damage' },
+    { id: 'dexterity',    name: 'Dexterity',    desc: 'faster attacks and movement' },
+    { id: 'intelligence', name: 'Intelligence', desc: '+2 magic damage, +10 MP' },
+    { id: 'faith',        name: 'Faith',        desc: 'less damage taken, faster regen' }
+];
+function soulLevel() {
+    return 1 + Object.values(attributes).reduce((sum, v) => sum + (v - 10), 0);
+}
+function attributeCost(id) {
+    return Math.round(60 * Math.pow(1.16, attributes[id] - 10) + soulLevel() * 4);
+}
+function levelAttribute(id) {
+    const cost = attributeCost(id);
+    if (coins < cost) return showMessage(`You need ${cost} souls (coins)`);
+    coins -= cost;
+    attributes[id]++;
+    applyPerks();
+    saveProgress();
+    showMessage(`${ATTRIBUTE_LIST.find(a => a.id === id).name} raised to ${attributes[id]}!`);
+    openLevelUp();
+}
 
 // ---------- Skill tree (bought with coins, kept when you die) ----------
 let perks = {};
@@ -2682,14 +2834,17 @@ let homeButton = null;
 const masteryCost = () => 3000 * ((perks.mastery || 0) + 1);
 const boosts = {};
 const boosted = (name) => Date.now() < (boosts[name] || 0);
-const meleeBonus = () => (boosted('strength') ? 10 : 0) + (perks.strength ? 6 : 0) + (perks.brute ? 10 : 0) + (perks.mastery || 0);
-const magicBonus = () => (perks.spark ? 8 : 0) + (perks.archmage ? 15 : 0) + (perks.mastery || 0);
+const meleeBonus = () => (boosted('strength') ? 10 : 0) + (attributes.strength - 10) * 2
+    + (perks.strength ? 6 : 0) + (perks.brute ? 10 : 0) + (perks.mastery || 0);
+const magicBonus = () => (attributes.intelligence - 10) * 2
+    + (perks.spark ? 8 : 0) + (perks.archmage ? 15 : 0) + (perks.mastery || 0);
 
 function applyPerks() {
     const [hp, sp, mp] = window.gameStats;
-    hp.max = 100 + (perks.vitality ? 40 : 0) + (perks.titan ? 60 : 0) + (perks.mastery || 0) * 5;
-    sp.max = perks.endurance ? 150 : 100;
-    mp.max = perks.focus ? 150 : 100;
+    hp.max = 100 + (attributes.vitality - 10) * 20
+        + (perks.vitality ? 40 : 0) + (perks.titan ? 60 : 0) + (perks.mastery || 0) * 5;
+    sp.max = 100 + (attributes.endurance - 10) * 15 + (perks.endurance ? 50 : 0);
+    mp.max = 100 + (attributes.intelligence - 10) * 10 + (perks.focus ? 50 : 0);
     for (const stat of [hp, sp, mp]) stat.current = Math.min(stat.current, stat.max);
     if (homeButton) homeButton.style.display = perks.home ? '' : 'none';
 }
@@ -2720,11 +2875,66 @@ function finishPurchase(name) {
     openSkillTree();
 }
 
+// Dark Souls style level-up panel docked on the right side of the screen.
+function openLevelUp() {
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.id = 'townMenu';
+    menu.style.cssText = 'position:absolute;right:4px;top:44px;width:194px;max-height:550px;overflow:auto;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95), inset 0 0 30px rgba(150,70,15,.14);' +
+        'color:#d8c7a3;font-family:Georgia,serif;padding:8px;z-index:9999;';
+    const add = (parent, tag, html, css, action) => {
+        const el = document.createElement(tag);
+        el.innerHTML = html;
+        el.style.cssText = css;
+        if (action) el.onclick = action;
+        parent.appendChild(el);
+        return el;
+    };
+    add(menu, 'div', '✦ LEVEL UP ✦', 'text-align:center;font-size:15px;letter-spacing:2px;color:#e89a3c;text-shadow:0 0 10px #8c3b0c;border-bottom:1px solid #6a4e28;padding-bottom:6px;');
+    add(menu, 'div', `SOUL LEVEL ${soulLevel()} &nbsp;·&nbsp; SOULS ${coins}`,
+        'text-align:center;font-size:10px;color:#c9b48a;margin:6px 0 8px;');
+    for (const attr of ATTRIBUTE_LIST) {
+        const cost = attributeCost(attr.id), value = attributes[attr.id];
+        const row = add(menu, 'div', '', 'display:flex;align-items:center;justify-content:space-between;border-top:1px solid #43331f;padding:5px 0;');
+        const info = add(row, 'div',
+            `<div style="font-size:12px;color:#efe0be;">${attr.name} <b style="color:#ffcf76;">${value}</b></div>` +
+            `<div style="font-size:9px;color:#9d896c;">${attr.desc}</div>` +
+            `<div style="font-size:10px;color:${coins >= cost ? '#d9a45c' : '#9b4b44'};">${cost} souls</div>`, '');
+        const btn = add(row, 'button', '+',
+            'width:30px;height:30px;margin:0;padding:0;font-size:18px;line-height:1;background:' +
+            (coins >= cost ? 'linear-gradient(#9c6b28,#5e3d13)' : '#2b211a') +
+            ';color:' + (coins >= cost ? '#ffe2a0' : '#6d5a48') + ';border:1px solid #8a6734;border-radius:3px;' +
+            'box-shadow:0 0 8px rgba(230,140,40,.2);', () => levelAttribute(attr.id));
+        btn.title = `Raise ${attr.name} for ${cost} souls`;
+    }
+    const footer = add(menu, 'div', '', 'border-top:1px solid #6a4e28;margin-top:8px;padding-top:6px;text-align:center;');
+    const btnCss = 'display:block;width:100%;margin:4px 0;padding:5px;font-size:11px;background:#241b15;color:#d8c7a3;border:1px solid #7a5c2e;';
+    add(footer, 'button', 'Perks / Mastery', btnCss, openSkillTree);
+    add(footer, 'button', 'Rest / Save', btnCss, restAndSave);
+    add(footer, 'button', 'Close', btnCss, closeMenu);
+    document.getElementById('gameScreen').appendChild(menu);
+}
+
+function restAndSave() {
+    const [hp, sp, mp] = window.gameStats;
+    hp.current = hp.max;
+    sp.current = sp.max;
+    mp.current = mp.max;
+    if (!builtDungeon) checkpoint = null;
+    updateSavedInventory();
+    saveProgress();
+    showMessage(builtDungeon ? 'Progress saved here.' : 'Rested and saved at the safe town.');
+}
+
 function openSkillTree() {
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
-    menu.style.cssText = 'position:absolute;left:10px;top:48px;width:956px;max-height:530px;overflow:auto;background:#2d1e12;border:3px solid #cd9b1d;padding:8px;z-index:9999;';
+    menu.style.cssText = 'position:absolute;right:4px;top:44px;width:194px;max-height:550px;overflow:auto;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:8px;z-index:9999;';
     const add = (parent, tag, text, css, action) => {
         const el = document.createElement(tag);
         el.textContent = text;
@@ -2733,21 +2943,21 @@ function openSkillTree() {
         parent.appendChild(el);
         return el;
     };
-    add(menu, 'h3', `Skill Tree (you have ${coins} coins)`, 'margin:0 0 6px;');
-    const columns = add(menu, 'div', '', 'display:flex;gap:6px;');
-    const small = 'display:block;width:100%;margin:6px 0 0;padding:4px;font-size:11px;min-height:58px;';
+    add(menu, 'div', `✦ PERKS (${coins} souls)`, 'text-align:center;font-size:13px;color:#e89a3c;letter-spacing:1px;border-bottom:1px solid #6a4e28;padding-bottom:6px;margin-bottom:6px;');
+    const small = 'display:block;width:100%;margin:3px 0;padding:4px;font-size:10px;text-align:left;' +
+        'background:#211812;color:#d8c7a3;border:1px solid #594427;';
     for (const branch of SKILL_TREE) {
-        const column = add(columns, 'div', '', 'flex:1;');
-        add(column, 'b', `${branch.branch} (${branch.skill} ${levelOf(branch.skill)})`, 'font-size:12px;');
+        add(menu, 'b', `${branch.branch} (${branch.skill} ${levelOf(branch.skill)})`, 'font-size:11px;color:#c9b48a;display:block;margin-top:7px;');
         branch.perks.forEach(([id, name, effect], tier) => {
             const locked = !perks[id] && (levelOf(branch.skill) < PERK_LEVELS[tier] || (tier > 0 && !perks[branch.perks[tier - 1][0]]));
-            const price = perks[id] ? 'learned' : `${PERK_COSTS[tier]} coins, lv ${PERK_LEVELS[tier]}`;
-            add(column, 'button', `${name}: ${effect} (${price})`,
-                `${small}opacity:${locked ? 0.45 : 1};${perks[id] ? 'background:#4a4;' : ''}`, () => buyPerk(branch, tier));
+            const price = perks[id] ? 'learned' : `${PERK_COSTS[tier]} souls, lv ${PERK_LEVELS[tier]}`;
+            add(menu, 'button', `${name}: ${effect} (${price})`,
+                `${small}opacity:${locked ? 0.45 : 1};${perks[id] ? 'background:#2c4026;color:#9fd38a;' : ''}`, () => buyPerk(branch, tier));
         });
     }
-    add(menu, 'button', `Mastery ${perks.mastery || 0}: +1 damage and +5 HP (${masteryCost()} coins)`, 'margin:8px;', buyMastery);
-    add(menu, 'button', 'Close', 'margin:8px;', closeMenu);
+    add(menu, 'button', `Mastery ${perks.mastery || 0}: +1 damage, +5 HP (${masteryCost()} souls)`, small, buyMastery);
+    add(menu, 'button', 'Attributes', 'display:block;width:100%;margin:8px 0 3px;padding:5px;font-size:11px;background:#241b15;color:#d8c7a3;border:1px solid #7a5c2e;', openLevelUp);
+    add(menu, 'button', 'Close', 'display:block;width:100%;margin:3px 0;padding:5px;font-size:11px;background:#241b15;color:#d8c7a3;border:1px solid #7a5c2e;', closeMenu);
     document.getElementById('gameScreen').appendChild(menu);
 }
 
@@ -2768,8 +2978,9 @@ function addSkillButtons() {
         document.getElementById('gameScreen').appendChild(b);
         return b;
     };
-    button('Skill Tree', 120, openSkillTree);
+    button('Level Up', 120, openLevelUp);
     homeButton = button('Home', 232, goHome);
+    button('Perks', 324, openSkillTree);
     applyPerks();
 }
 
@@ -2826,23 +3037,28 @@ const USABLES = {
     'Teleport Tablet': { price: 30, about: 'return to town, one use', use() {
         if (inTown({ x: playerX, y: playerY })) return false;
         teleport(12000, 12000);
+    } },
+    'Save Stone':      { price: 150, about: 'saves all your inventory while carried', keep: true, use() {
+        updateSavedInventory();
     } }
 };
 
 function potionOffers() {
-    return Object.entries(USABLES).map(([name, item]) => [`Buy ${name}: ${item.about} (${item.price} coins)`, () => {
-        if (coins < item.price) return showMessage('Not enough coins');
-        if (!addItemToInventory(name, 1)) return showMessage('Your inventory is full');
-        coins -= item.price;
-        openStation('shop');
-    }]);
+    return Object.entries(USABLES).filter(([name]) => name !== 'Save Stone')
+        .map(([name, item]) => [`Buy ${name}: ${item.about} (${item.price} coins)`, () => {
+            if (coins < item.price) return showMessage('Not enough coins');
+            if (!addItemToInventory(name, 1)) return showMessage('Your inventory is full');
+            coins -= item.price;
+            openStation('shop');
+        }]);
 }
 
 function useItem(i) {
     const item = inventory[i], use = USABLES[item.name];
     if (use.use) {
         if (use.use() === false) return showMessage('You do not need that yet');
-        showMessage(`You used a ${item.name}`);
+        showMessage(use.keep ? 'Your inventory is saved — keep the Save Stone to protect it.'
+            : `You used a ${item.name}`);
     } else if (use.stat === undefined) {
         openTownMap();
     } else {
@@ -2851,7 +3067,7 @@ function useItem(i) {
         stat.current = Math.min(stat.max, stat.current + use.amount);
         showMessage(`You drank a ${item.name}`);
     }
-    if (--item.count <= 0) inventory[i] = null;
+    if (!use.keep && --item.count <= 0) inventory[i] = null;
     saveProgress();
 }
 
