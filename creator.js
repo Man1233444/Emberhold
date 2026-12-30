@@ -37,6 +37,11 @@ function handleLogin() {
         saveUsersToStorage(userDb);
     }
 
+    if (userDb[user] && userDb[user].dead) {
+        alert('Your character died in the final dungeon and can never play again.');
+        return;
+    }
+
     if (userDb[user] && userDb[user].password === pass) {
         activeUsername = user;
         alert(`Welcome back, ${user}!`);

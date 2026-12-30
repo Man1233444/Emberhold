@@ -61,6 +61,8 @@ async function login(ws, msg) {
         return fail('Name: 3-16 letters or numbers. Password: at least 6 characters.');
     const key = 'u:' + name.toLowerCase();
     let account = accounts[key];
+    if (account && account.dead)
+        return fail('Your character died in the final dungeon and can never play again.');
     if (msg.type === 'signup') {
         if (account) return fail('That name is taken.');
         const salt = crypto.randomBytes(16).toString('hex');
@@ -97,6 +99,15 @@ new WebSocketServer({ server: web, maxPayload: 4 * 1024 * 1024 }).on('connection
         } else if (msg.type === 'save' && msg.data) {
             accounts[player.key].data = msg.data;
             dirty = true;
+        } else if (msg.type === 'perish') {
+            // Permanent death after the final boss: the account can never log in again.
+            accounts[player.key].dead = true;
+            dirty = true;
+            saveAccounts();
+            online.delete(ws);
+            broadcast({ type: 'leave', id: player.id });
+            send(ws, { type: 'perished' });
+            ws.close();
         } else if (msg.type === 'move') {
             const state = player.state || { id: player.id, name: player.name };
             Object.assign(state, { x: num(msg.x), y: num(msg.y), dir: num(msg.dir) & 3, frame: num(msg.frame) & 1 });

@@ -1284,18 +1284,31 @@ function gainXp(skill, amount) {
     }
 }
 
+let deadForever = false;
+// Offline permanent death; net.js replaces this with the server-backed version online.
+window.finalDeath = function () {
+    const db = getUsersFromStorage();
+    if (db[activeUsername]) {
+        db[activeUsername].dead = true;
+        saveUsersToStorage(db);
+    }
+};
+
 function saveProgress() {
+    if (deadForever) return;
     const db = getUsersFromStorage();
     if (!db[activeUsername]) return;
     // pictures are stored as their data text
-    db[activeUsername].progress = JSON.stringify({ skills, inventory, equipment, coins, bank, quest, perks, economy: 2 },
+    db[activeUsername].progress = JSON.stringify({ skills, inventory, equipment, coins, bank, quest, perks, economy: 2, ending: playerEnding },
         (key, value) => value instanceof HTMLImageElement ? { picture: value.src } : value);
     saveUsersToStorage(db);
 }
 
+let playerEnding = null;
 function loadProgress() {
     progressLoaded = true;
     const user = getUsersFromStorage()[activeUsername];
+    if (user && user.dead) { deadForever = true; return; }
     if (user && user.progress) {
         const data = JSON.parse(user.progress, (key, value) => {
             if (!value || !value.picture) return value;
@@ -1312,6 +1325,7 @@ function loadProgress() {
         applyPerks();
         bank = data.bank || [];
         if (data.quest && data.quest.list === 3) quest = data.quest;   // old quest lists start over
+        playerEnding = data.ending || null;
     }
     setInterval(saveProgress, 2000);
 }
@@ -1546,7 +1560,7 @@ function drawDungeonExit(spot, cameraX, cameraY) {
     ctx.fillText(label, lx - ctx.measureText(label).width / 2, ly - 10);
 }
 
-// The Cave.png stairway that takes you one dungeon level deeper (up to 200).
+// The Cave.png stairway that takes you one dungeon level deeper.
 function drawDungeonDescend(spot, cameraX, cameraY) {
     const x = spot.x - cameraX, y = spot.y - cameraY;
     if (typeof caveArt !== 'undefined' && caveArt.door && caveArt.door.complete && caveArt.door.naturalWidth) {
@@ -1950,7 +1964,9 @@ function onKill(monster) {
         coins += 100;
         showMessage(`You defeated the Skeleton King! +${dropCount} ${dropName}` +
             (bonusName ? ` and +${bonusCount} ${bonusName}` : '') + ', +100 coins' +
-            '. A Cave hole opened in his room — click it to go deeper!');
+            (monster.finalBoss ? '. You beat the Final Boss — you win the game!' :
+                '. A Cave hole opened in his room — click it to go deeper!'));
+        if (monster.finalBoss) showEndingChoice();
     } else if (monster.hard) {
         showMessage(`+${dropCount} ${dropName} from the skeleton`);
     }
@@ -2256,7 +2272,7 @@ function drawBolts(cameraX, cameraY) {
 // ---------- Buildings spread over the world, each a settled dungeon you can walk into ----------
 const DUNGEON_STEP = 2200;
 const DUNGEON_ORIGIN_X = 200192, DUNGEON_ORIGIN_Y = 2048;   // multiples of 128 so tiles line up
-const MAX_DUNGEON_LEVEL = 200;
+const MAX_DUNGEON_LEVEL = 500;
 let dungeonsCache = { seed: null, list: [] };
 let builtDungeon = null;
 let dungeonLevel = 1;
@@ -2381,17 +2397,17 @@ function buildDungeon(d, level = 1) {
         count--;
         return true;
     });
-    // The deeper you go (level 1..200), the tougher and richer the skeletons get.
+    // The deeper you go, the tougher and richer the skeletons get.
     const depth = (level - 1) / (MAX_DUNGEON_LEVEL - 1);
     const reach = Math.min(1, Math.max(0, (Math.hypot(d.x - 12000, d.y - 12000) - 2400) / 18000));
-    const skelHp = Math.round(220 + depth * 8800 + reach * 180);
-    const skelDamage = Math.round(18 + depth * 160 + reach * 8);
-    const skelOre = 2 + Math.round(depth * 14 + reach * 2);
-    const skelCoins = Math.round(8 + depth * 80);
-    const bossHp = Math.round(1100 + depth * 34000 + reach * 900);
-    const bossDamage = Math.round(32 + depth * 260 + reach * 12);
+    const skelHp = Math.round(220 + depth * 22000 + reach * 180);
+    const skelDamage = Math.round(18 + depth * 400 + reach * 8);
+    const skelOre = 2 + Math.round(depth * 35 + reach * 2);
+    const skelCoins = Math.round(8 + depth * 200);
+    const bossHp = Math.round(1100 + depth * 85000 + reach * 900);
+    const bossDamage = Math.round(32 + depth * 650 + reach * 12);
     const suffix = `L${level}:`;
-    pick(Math.min(45, 24 + Math.floor(level / 10) * 3), 3).forEach(([gx, gy], i) => {
+    pick(Math.min(60, 24 + Math.floor(level / 10) * 2), 3).forEach(([gx, gy], i) => {
         const p = worldOf(gx, gy);
         monsters.push({
             id: `dm3:${suffix}${d.id}:${i}`, dungeonMonster: true, caveMonster: true, hard: true,
@@ -2404,10 +2420,11 @@ function buildDungeon(d, level = 1) {
     const lair = worldOf(bossCell.gx, bossCell.gy);
     monsters.push({
         id: `king:${suffix}${d.id}`, dungeonMonster: true, caveMonster: true, hard: true, boss: true,
+        finalBoss: level === MAX_DUNGEON_LEVEL,
         level, kind: 'Skeleton', x: lair.x, y: lair.y, home: { x: lair.x, y: lair.y },
         hp: bossHp, maxHp: bossHp, damage: bossDamage, coins: skelCoins * 8,
-        drop: 'Mithril Ore', dropCount: 6 + Math.round(depth * 24 + reach * 2),
-        bonusDrop: d.ore, bonusDropCount: 12 + Math.round(depth * 40 + reach * 4),
+        drop: 'Mithril Ore', dropCount: 6 + Math.round(depth * 60 + reach * 2),
+        bonusDrop: d.ore, bonusDropCount: 12 + Math.round(depth * 100 + reach * 4),
         moveTimer: 0, targetOffsetX: 0, targetOffsetY: 0
     });
     // Every level has an exit door in a real back wall. On the first level it sits right
@@ -2605,6 +2622,42 @@ function die(reason) {
     saveProgress();
     showMessage(`${reason} You lost your backpack and coins.`);
 }
+
+// Beating the Final Boss wins the game: return to the safe town, or die forever.
+function showEndingChoice() {
+    if (endingOpen || deadForever) return;
+    endingOpen = true;
+    closeMenu();
+    const overlay = document.createElement('div');
+    overlay.id = 'endingOverlay';
+    overlay.style.cssText = 'position:absolute;inset:0;z-index:10000;background:rgba(8,6,12,.9);' +
+        'display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f4e6c8;' +
+        'font-family:serif;text-align:center;padding:24px;';
+    overlay.innerHTML =
+        '<h1 style="font-size:30px;margin:0 0 8px;color:#ffd36b;">You win the game!</h1>' +
+        '<p style="max-width:440px;margin:0 0 22px;line-height:1.5;">You defeated the Final Boss at the bottom of the dungeon. Choose your fate:</p>' +
+        '<button id="endingReturn" style="display:block;width:300px;margin:8px;padding:12px;">Return to the safe space</button>' +
+        '<button id="endingDie" style="display:block;width:300px;margin:8px;background:#8b2222;color:#fff;border-color:#4a1010;">Die and never play again</button>';
+    document.getElementById('gameScreen').appendChild(overlay);
+    document.getElementById('endingReturn').onclick = () => {
+        overlay.remove();
+        endingOpen = false;
+        playerEnding = 'returned';
+        dungeonLevel = 1;
+        builtDungeon = null;
+        teleport(12000, 12000);
+        saveProgress();
+        showMessage('You returned to the safe space, victorious.');
+    };
+    document.getElementById('endingDie').onclick = () => {
+        deadForever = true;
+        if (typeof window.finalDeath === 'function') window.finalDeath();
+        overlay.innerHTML =
+            '<h1 style="font-size:32px;margin:0 0 10px;color:#e44;">You died.</h1>' +
+            '<p style="max-width:440px;line-height:1.5;">Your character is gone forever. You can never play again.</p>';
+    };
+}
+let endingOpen = false;
 
 // ---------- Skill tree (bought with coins, kept when you die) ----------
 let perks = {};

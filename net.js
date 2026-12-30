@@ -8,9 +8,10 @@ function startOnline() {
     // If the server can't be reached, fall back to offline single-player mode.
     const DEFAULT_SERVER = 'wss://isometric-mmo.serveousercontent.com';
     const local = {
-        getUsersFromStorage, saveUsersToStorage, handleLogin, handleSignup
+        getUsersFromStorage, saveUsersToStorage, handleLogin, handleSignup,
+        finalDeath: window.finalDeath
     };
-    let opened = false, offline = false, shownNotice = false;
+    let opened = false, offline = false, shownNotice = false, perished = false;
     function useOfflineMode() {
         if (offline) return;
         offline = true;
@@ -46,6 +47,11 @@ function startOnline() {
     };
     window.handleLogin = submit('login', 'login');
     window.handleSignup = submit('signup', 'signup');
+    window.finalDeath = () => {
+        if (perished) return;
+        perished = true;
+        send({ type: 'perish' });
+    };
 
     // The game feeds the shared world state to the server through these hooks.
     sendWorldMobs = (mobs, x, y) => send({ type: 'mobs', mobs, x, y });
@@ -56,6 +62,7 @@ function startOnline() {
     socket.onmessage = (event) => {
         const msg = JSON.parse(event.data);
         if (msg.type === 'error') alert(msg.error);
+        if (msg.type === 'perished') perished = true;
         if (msg.type === 'welcome') {
             activeUsername = msg.name;
             record = msg.data;
@@ -103,6 +110,7 @@ function startOnline() {
     socket.onopen = () => { opened = true; };
     socket.onerror = () => { if (!opened) useOfflineMode(); };
     socket.onclose = () => {
+        if (perished) return;
         if (!opened) { useOfflineMode(); return; }
         others.clear();
         alert('Lost connection to the server. Reload the page to log in again.');
