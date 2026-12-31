@@ -1323,6 +1323,7 @@ hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2)
             const raw = slime.damage || MONSTERS[slime.kind].damage;
 window.gameStats[0].current -= Math.max(1, raw - Math.floor((armorDefence() + levelOf('defence')) / 4)
     - Math.floor((attributes.faith - 10) / 2) - (perks.thickskin ? 2 : 0));
+wearArmor(1);
 gainXp('defence', 5);
             if (window.gameStats[0].current <= 0) die('You were defeated!');
         }
@@ -1924,9 +1925,20 @@ function drawHover() {
         ctx.fillStyle = '#ffee00';
         ctx.fillText(splat.damage, splat.slime.x - camX - 8, splat.slime.y - camY - 58);
     }
-    const item = onWeaponSlot(mouse) ? equipment.weapon : inventory[slotAt(mouse)];
+    let item = onWeaponSlot(mouse) ? equipment.weapon : null;
+    if (!item) for (const [slot, x, y] of [['head', 820, 150], ['body', 945, 150], ['legs', 945, 190]]) {
+        if (mouse.x >= x && mouse.x <= x + 34 && mouse.y >= y && mouse.y <= y + 34) {
+            item = equipment[slot];
+            break;
+        }
+    }
+    if (!item) item = inventory[slotAt(mouse)];
     if (item) {
-        const text = item.type === 'weapon' ? `${item.name} (damage ${item.power || 12}, durability ${durabilityOf(item)}/${maxDurability(item)})` : `${item.name} x${item.count || 1}`;
+        const text = item.type === 'weapon'
+            ? `${item.name} (damage ${item.power || 12}, durability ${durabilityOf(item)}/${maxDurability(item)})`
+            : item.type === 'armor'
+                ? `${item.name} (defence ${item.defence || 0}, durability ${armorDurabilityOf(item)}/${armorMaxDurability(item)})`
+                : `${item.name} x${item.count || 1}`;
         ctx.font = '12px sans-serif';
         const w = ctx.measureText(text).width + 12;
         ctx.fillStyle = '#000';
@@ -2952,6 +2964,28 @@ const maxDurability = (weapon) => weapon.maxDurability || MATERIAL_DURABILITY[
     ['Copper', 'Iron', 'Mithril'].map(m => `${m} Ore`).find(m => weapon.name.startsWith(m.split(' ')[0])) || 'Logs'];
 const durabilityOf = (weapon) => Math.min(maxDurability(weapon), weapon.durability ?? Infinity);
 
+// Armor wears down at 1/5 the rate of your weapon (one point per 5 actions or hits taken).
+const ARMOR_WEAR_EVERY = 5;
+let armorWearCounter = 0;
+const armorMaxDurability = (piece) => piece.maxDurability ||
+    maxDurability({ name: piece.name });
+const armorDurabilityOf = (piece) => Math.min(armorMaxDurability(piece), piece.durability ?? Infinity);
+
+function wearArmor(uses) {
+    armorWearCounter += uses || 1;
+    if (armorWearCounter < ARMOR_WEAR_EVERY) return;
+    armorWearCounter -= ARMOR_WEAR_EVERY;
+    for (const slot of ['head', 'body', 'legs']) {
+        const piece = equipment[slot];
+        if (!piece) continue;
+        piece.durability = armorDurabilityOf(piece) - 1;
+        if (piece.durability <= 0) {
+            equipment[slot] = null;
+            showMessage(`Your ${piece.name} broke!`);
+        }
+    }
+}
+
 function hasStamina() {
     const sp = window.gameStats[1];
     if (sp.current < SP_PER_WORK) {
@@ -2966,8 +3000,9 @@ function wearTool(alreadyPaid) {
     const weapon = equipment.weapon;
     // attacks already paid their own SP or MP
     if (!alreadyPaid) window.gameStats[1].current -= SP_PER_WORK;
+    if (perks.careful && Math.random() < 0.5) return;
+    wearArmor(1);
     if (weapon) {
-        if (perks.careful && Math.random() < 0.5) return;
         weapon.durability = durabilityOf(weapon) - 1;
         if (weapon.durability <= 0) {
             equipment.weapon = null;
@@ -2984,13 +3019,20 @@ function wearTool(alreadyPaid) {
 }
 
 function drawDurability() {
-    const weapon = equipment.weapon;
-    if (!weapon) return;
-    const part = durabilityOf(weapon) / maxDurability(weapon);
-    ctx.fillStyle = '#400';
-    ctx.fillRect(820, 226, 34, 4);
-    ctx.fillStyle = part > 0.3 ? '#3c3' : '#e33';
-    ctx.fillRect(820, 226, 34 * part, 4);
+    const bars = [
+        [equipment.weapon, 820, 226, durabilityOf, maxDurability],
+        [equipment.head, 820, 185, armorDurabilityOf, armorMaxDurability],
+        [equipment.body, 945, 185, armorDurabilityOf, armorMaxDurability],
+        [equipment.legs, 945, 226, armorDurabilityOf, armorMaxDurability]
+    ];
+    for (const [gear, x, y, getDur, getMax] of bars) {
+        if (!gear) continue;
+        const part = Math.max(0, Math.min(1, getDur(gear) / getMax(gear)));
+        ctx.fillStyle = '#400';
+        ctx.fillRect(x, y, 34, 3);
+        ctx.fillStyle = part > 0.3 ? '#3c3' : '#e33';
+        ctx.fillRect(x, y, 34 * part, 3);
+    }
 }
 
 
@@ -3320,10 +3362,21 @@ const USABLES = {
         hp.current = Math.min(hp.max, hp.current + 30);
         return true;
     } },
-    'Repair Kit':      { price: 60, about: 'fully repairs your held weapon', use() {
-        const weapon = equipment.weapon;
-        if (!weapon || durabilityOf(weapon) >= maxDurability(weapon)) return false;
-        weapon.durability = maxDurability(weapon);
+    'Repair Kit':      { price: 60, about: 'fully repairs your weapon and armor', use() {
+        let repaired = false;
+        if (equipment.weapon && durabilityOf(equipment.weapon) < maxDurability(equipment.weapon)) {
+            equipment.weapon.durability = maxDurability(equipment.weapon);
+            repaired = true;
+        }
+        for (const slot of ['head', 'body', 'legs']) {
+            const piece = equipment[slot];
+            if (piece && armorDurabilityOf(piece) < armorMaxDurability(piece)) {
+                piece.durability = armorMaxDurability(piece);
+                repaired = true;
+            }
+        }
+        if (!repaired) return false;
+        armorWearCounter = 0;
     } },
     'Strength Potion': { price: 30, about: '+10 damage for 1 minute', use() { boosts.strength = Date.now() + 60000; } },
     'Speed Potion':    { price: 20, about: 'move 25% faster for 1 minute', use() { boosts.speed = Date.now() + 60000; } },

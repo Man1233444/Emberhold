@@ -736,10 +736,8 @@ function finishForgedItem(drawn, kind) {
     if (spec.slot !== 'weapon') item.slot = spec.slot;
     // Any weapon painted with 3+ Mithril Ore casts magic balls, not just the Wand class.
     item.magic = kind === 'wand' || (kind === 'weapon' && mithrilPainted >= mithrilForMagic);
-    if (spec.slot === 'weapon') {
-        item.maxDurability = durabilityFromMaterials(drawn.byMaterial);
-        item.durability = item.maxDurability;
-    }
+    item.maxDurability = durabilityFromMaterials(drawn.byMaterial);
+    item.durability = item.maxDurability;
     item[spec.stat] = spec.value;
 
     // keep the old gear if there is a free inventory slot
