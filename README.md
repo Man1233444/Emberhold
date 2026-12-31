@@ -6,7 +6,7 @@
 
 ## Play
 
-https://man1233444.github.io/Emberhold/
+[Play Emberhold in Your Browser](https://man1233444.github.io/Emberhold/)
 
 ## About the Game
 
