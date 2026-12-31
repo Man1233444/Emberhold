@@ -1446,6 +1446,9 @@ function loadProgress() {
         Object.assign(skills, data.skills);
         inventory = data.inventory;
         equipment = data.equipment;
+        // Mithril weapons forged before this update also cast magic balls now.
+        if (equipment && equipment.weapon && equipment.weapon.name === 'Mithril Weapon')
+            equipment.weapon.magic = true;
         coins = data.coins || 0;
         perks = data.perks || {};
         if (data.economy !== 2) { perks = {}; coins = 0; }   // fresh start for the new prices
@@ -2558,9 +2561,7 @@ function addControls() {
 
 // ---------- Melee hits and wand magic ----------
 const SP_PER_HIT = 6, MP_PER_CAST = 10, WAND_RANGE = 220;
-const bolts = [];
-const boltSheet = new Image();      // 3 x 2 frames, 512x197 each, the ball is on the left
-boltSheet.src = 'spritesheet-512px-by197px-per-frame.png';
+const bolts = [];   // magic projectiles are drawn procedurally in drawBolts()
 
 function hitMonster(s, damage, skill) {
     s.hp -= damage;
@@ -2590,19 +2591,47 @@ function updateBolts() {
     }
 }
 
+// Glowing animated magic ball with a motion trail and sparks (no external sprite needed).
 function drawBolts(cameraX, cameraY) {
-    const frame = Math.floor(Date.now() / 80) % 6;
+    const now = Date.now();
     for (const b of bolts) {
+        const x = b.x - cameraX, y = b.y - cameraY;
+        const r = 10 + Math.sin(now / 90) * 1.6;
+
         ctx.save();
-        ctx.translate(b.x - cameraX, b.y - cameraY);
-        ctx.rotate(b.angle + Math.PI);   // the ball leads, the trail follows
-        if (boltSheet.complete && boltSheet.naturalWidth) {
-            ctx.drawImage(boltSheet, (frame % 3) * 512, Math.floor(frame / 3) * 197, 512, 197, -15, -32, 128, 49);
-        } else {
-            ctx.fillStyle = '#44ffdd';
-            ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.translate(x, y);
+        ctx.rotate(b.angle + Math.PI);   // +X points behind the ball
+        const trail = ctx.createLinearGradient(0, 0, 48, 0);
+        trail.addColorStop(0, 'rgba(90,240,255,.55)');
+        trail.addColorStop(0.5, 'rgba(60,160,255,.22)');
+        trail.addColorStop(1, 'rgba(40,100,255,0)');
+        ctx.fillStyle = trail;
+        ctx.beginPath();
+        ctx.moveTo(-4, -r * 0.75);
+        ctx.quadraticCurveTo(24, -r * 0.45, 48, 0);
+        ctx.quadraticCurveTo(24, r * 0.45, -4, r * 0.75);
+        ctx.closePath();
+        ctx.fill();
+        for (let i = 0; i < 3; i++) {
+            const t = (now / 180 + i / 3) % 1;
+            const sx = 8 + t * 40, sy = Math.sin(now / 70 + i * 2) * (3 + t * 7);
+            ctx.fillStyle = `rgba(180,250,255,${(1 - t) * 0.8})`;
+            ctx.beginPath(); ctx.arc(sx, sy, 1.6 + (1 - t) * 1.4, 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
+
+        const halo = ctx.createRadialGradient(x, y, 2, x, y, r * 2.4);
+        halo.addColorStop(0, 'rgba(160,255,255,.75)');
+        halo.addColorStop(0.35, 'rgba(60,200,255,.32)');
+        halo.addColorStop(1, 'rgba(30,110,255,0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#5ee8ff';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#dffcff';
+        ctx.beginPath(); ctx.arc(x - 2, y - 2, r * 0.55, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(180,245,255,.75)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(x, y, r * 1.4, r * 0.5, now / 140, 0, Math.PI * 2); ctx.stroke();
     }
 }
 

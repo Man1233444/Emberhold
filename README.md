@@ -21,7 +21,7 @@ The game mixes cozy gathering and progression with risky dungeon crawling. Use t
 - **Skills and progression** – Train Woodcutting, Attack, Mining, Smithing, Fishing, Cooking, Defence, and Magic.
 - **Dark Souls–style leveling** – Spend coins to raise attributes like Vitality, Endurance, Strength, Dexterity, Intelligence, and Faith.
 - **Combat and loot** – Fight slimes and dungeon skeletons, defeat Skeleton Kings, and earn coins and materials.
-- **Crafting and gear** – Forge custom weapons and armor using materials from your inventory, then equip them for battle.
+- **Crafting and gear** – Forge custom weapons and armor using materials from your inventory, then equip them for battle. Paint a weapon with 3+ Mithril Ore (or make a Wand) to cast ranged magic balls using MP.
 - **Shop and bank** – Buy supplies, sell items, and store coins or items in the bank (with custom deposit/withdraw/sell amounts).
 - **Dungeon banks** – Use the bank inside dungeons to deposit/withdraw items and coins, save progress, and set a checkpoint respawn.
 - **500 dungeon levels** – Push deeper through increasingly dangerous dungeon floors, with a final challenge at the bottom.

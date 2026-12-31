@@ -674,6 +674,7 @@ function openForgeClassifier(drawn) {
     const result = forgeResult(drawn.byMaterial);
     panel.innerHTML = `<h3 style="color:#cd9b1d;margin:0 0 8px;">Classify your drawing</h3>` +
         (result ? `<p style="font-size:12px;margin:0 0 8px;">Made with ${result.summary} &middot; Strength <b style="color:#00ffcc;">${result.strength}</b></p>` : '') +
+        `<p style="font-size:11px;margin:0 0 10px;color:#9fd38a;">Paint with 3+ Mithril Ore to make any weapon cast magic balls.</p>` +
         (suggested ? `<p style="font-size:12px;margin:0 0 12px;">Suggested: <b style="color:#00ffcc;">${suggested.label}</b></p>` : '');
     for (const c of FORGE_CLASSES) {
         const b = document.createElement('button');
@@ -696,8 +697,10 @@ function finishForgedItem(drawn, kind) {
     const result = forgeResult(drawn.byMaterial);
     if (!result) return showMessage('Draw your gear first');
 
-    if (kind === 'wand' && (drawn.byMaterial['Mithril Ore'] || 0) < 3 * INK_PER_MATERIAL)
-        return alert(`A wand needs at least ${3 * INK_PER_MATERIAL} squares of Mithril paint (3 Mithril Ore). Go back to drawing and add some.`);
+    const mithrilPainted = drawn.byMaterial['Mithril Ore'] || 0;
+    const mithrilForMagic = 3 * INK_PER_MATERIAL;
+    if (kind === 'wand' && mithrilPainted < mithrilForMagic)
+        return alert(`A wand needs at least ${mithrilForMagic} squares of Mithril paint (3 Mithril Ore). Go back to drawing and add some.`);
     const needed = { weapon: 3, helmet: 3, chest: 6, pants: 4, wand: 3 }[kind] * INK_PER_MATERIAL;
     const used = Object.values(drawn.byMaterial);
     if (used.reduce((a, b) => a + b, 0) < needed) return alert(`That needs at least ${needed} painted squares. Go back to drawing and add more.`);
@@ -731,7 +734,8 @@ function finishForgedItem(drawn, kind) {
     if (spec.type === 'armor') spec.value = Math.round(result.strength * spec.share / 4);
     const item = { name: spec.name, type: spec.type, count: 1, iconImage, sheetImage };
     if (spec.slot !== 'weapon') item.slot = spec.slot;
-    if (kind === 'wand') item.magic = true;
+    // Any weapon painted with 3+ Mithril Ore casts magic balls, not just the Wand class.
+    item.magic = kind === 'wand' || (kind === 'weapon' && mithrilPainted >= mithrilForMagic);
     if (spec.slot === 'weapon') {
         item.maxDurability = durabilityFromMaterials(drawn.byMaterial);
         item.durability = item.maxDurability;
@@ -745,7 +749,7 @@ function finishForgedItem(drawn, kind) {
 
     showScreen('gameScreen');
     gainXp('smithing', result.xp);
-    showMessage(`${spec.name} made from ${result.summary}! ${spec.stat === 'power' ? `Damage ${spec.value} + ${kind === 'wand' ? 'Magic' : 'Attack'} level` : `Defence ${spec.value}`}`);
+    showMessage(`${spec.name} made from ${result.summary}! ${spec.stat === 'power' ? `Damage ${spec.value} + ${item.magic ? 'Magic' : 'Attack'} level` : `Defence ${spec.value}`}`);
 }
 
 function saveCustomWeapon() {
