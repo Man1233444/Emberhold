@@ -51,6 +51,15 @@ let equipment = {
     weapon: null
 };
 
+function countItem(itemName) {
+    const needle = itemName.toLowerCase();
+    return inventory.reduce((sum, it) => {
+        if (!it) return sum;
+        const name = typeof it === 'object' && it.name ? it.name : it;
+        return String(name).toLowerCase() === needle ? sum + (it.count || 1) : sum;
+    }, 0);
+}
+
 function addItemToInventory(itemName, quantity = 1) {
     let normalizedTarget = itemName.toLowerCase();
 
@@ -1967,6 +1976,7 @@ function drawHover() {
 // ---------- Town: forge, bank, shop, fishing and cooking ----------
 let coins = 0, bank = [], bankCoins = 0;
 let targetStation = null, fishTimer = 0;
+let cookJob = null; // { remaining, total, timeLeft } - cooking takes time at the Chef's House
 const STATIONS = [
     { type: 'forge', name: 'Forge', x: 11780, y: 11880, color: '#d2501e' },
     { type: 'bank',  name: 'Bank',  x: 12220, y: 11880, color: '#8a6d2f' },
@@ -2054,13 +2064,40 @@ function drawStation(st, cameraX, cameraY) {
 // Opens a station's menu on arrival; fishing repeats until you walk away
 function updateStation() {
     const st = targetStation;
-    if (!st || Math.hypot(playerX - st.x, playerY - (st.y + 40)) > 8) return;
+    if (!st || Math.hypot(playerX - st.x, playerY - (st.y + 40)) > 8) {
+        if (cookJob && (!st || st.type !== 'fire')) cookJob = null;
+        return;
+    }
     if (st.type === 'pond') {
         if (++fishTimer < 120) return;
         fishTimer = 0;
         if (!addItemToInventory('Raw Fish', 1)) { targetStation = null; return showMessage('Your inventory is full'); }
         gainXp('fishing', 20);
         return showMessage('You caught a fish');
+    }
+    if (st.type === 'fire' && cookJob) {
+        cookJob.timer++;
+        const cookTime = Math.max(45, 180 - levelOf('cooking') * 4); // higher Cooking level = faster, min ~0.75s
+        if (cookJob.timer < cookTime) return;
+        cookJob.timer = 0;
+        const i = inventory.findIndex(x => x && x.name === 'Raw Fish');
+        if (i === -1) { cookJob = null; targetStation = null; return showMessage('No more raw fish to cook.'); }
+        inventory[i].count = (inventory[i].count || 1) - 1;
+        if (inventory[i].count <= 0) inventory[i] = null;
+        if (!addItemToInventory('Cooked Fish', 1)) {
+            // put the raw fish back if inventory can't hold cooked result
+            addItemToInventory('Raw Fish', 1);
+            cookJob = null; targetStation = null;
+            return showMessage('Your inventory is full');
+        }
+        gainXp('cooking', 20);
+        cookJob.remaining--;
+        if (cookJob.remaining <= 0 || !inventory.some(x => x && x.name === 'Raw Fish')) {
+            cookJob = null;
+            targetStation = null;
+            return showMessage('Finished cooking fish.');
+        }
+        return showMessage(`Cooking fish... (${cookJob.remaining} left)`);
     }
     targetStation = null;
     openStation(st.type);
@@ -2257,15 +2294,26 @@ return;
     } else if (type === 'quest') {
         openQuest();
     } else if (type === 'fire') {
-        openMenu("Chef's House", [['Cook all raw fish', () => {
-            const i = inventory.findIndex(x => x && x.name === 'Raw Fish');
-            if (i === -1) return showMessage('Catch some fish first');
-            const count = inventory[i].count;
-            inventory[i] = null;
-            addItemToInventory('Cooked Fish', count);
-            gainXp('cooking', count * 20);
-            closeMenu();
-        }]]);
+        const raw = countItem('Raw Fish');
+        const cookTime = Math.max(45, 180 - levelOf('cooking') * 4);
+        const secs = (cookTime / 60).toFixed(1);
+        const status = cookJob ? `Cooking in progress... (${cookJob.remaining} left)` : 'No cooking in progress.';
+        openMenu("Chef's House", [
+            [`${status} (${secs}s each at Cooking ${levelOf('cooking')})`, closeMenu],
+            [`Cook 1 raw fish (${raw} available)`, () => {
+                if (countItem('Raw Fish') < 1) return showMessage('Catch some fish first');
+                cookJob = { remaining: 1, timer: 0 };
+                closeMenu();
+                showMessage('Cooking 1 fish... stay at the Chef\'s House.');
+            }],
+            [`Cook all raw fish (${raw} available)`, () => {
+                const n = countItem('Raw Fish');
+                if (n < 1) return showMessage('Catch some fish first');
+                cookJob = { remaining: n, timer: 0 };
+                closeMenu();
+                showMessage(`Cooking ${n} fish... stay at the Chef\'s House.`);
+            }]
+        ]);
     }
 }
 
