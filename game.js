@@ -1722,17 +1722,18 @@ function drawDungeonDescend(spot, cameraX, cameraY) {
     ctx.fillText(label, x - ctx.measureText(label).width / 2, y - 39);
 }
 
-// Dungeon bank kiosk: opens the same bank menu as town and saves your respawn point.
+// Dungeon bank: uses the exact same building sprite as the bank in the safe town.
 function drawDungeonBank(spot, cameraX, cameraY) {
     const x = spot.x - cameraX, y = spot.y - cameraY;
-    if (x < -160 || x > GAME_VIEW_WIDTH + 160 || y < -160 || y > GAME_VIEW_HEIGHT + 160) return;
-    const glow = ctx.createRadialGradient(x, y - 16, 4, x, y - 16, 68);
-    glow.addColorStop(0, 'rgba(255,205,90,.30)');
-    glow.addColorStop(0.5, 'rgba(180,130,40,.12)');
+    if (x < -200 || x > GAME_VIEW_WIDTH + 200 || y < -240 || y > GAME_VIEW_HEIGHT + 200) return;
+    // Soft gold glow so the bank stands out in dark dungeons
+    const glow = ctx.createRadialGradient(x, y - 40, 8, x, y - 40, 90);
+    glow.addColorStop(0, 'rgba(255,205,90,.22)');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(x, y - 16, 68, 0, Math.PI * 2); ctx.fill();
-    // stone pedestal and iron-banded bank chest
+    ctx.beginPath(); ctx.arc(x, y - 40, 90, 0, Math.PI * 2); ctx.fill();
+    if (typeof drawBuilding === 'function' && drawBuilding(ctx, { type: 'bank', name: 'Bank (store)' }, x, y)) return;
+    // Fallback chest if the town building atlas isn't loaded
     ctx.fillStyle = '#2b241c';
     ctx.beginPath(); ctx.ellipse(x, y, 32, 14, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#4a3b2a';
