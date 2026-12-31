@@ -662,8 +662,10 @@ const TILE_H = 128;
 // Pause the world while the player is in the forge/studio, login screens, or a menu.
 function isWorldPaused() {
     const game = document.getElementById('gameScreen');
-    if (!game || !game.classList.contains('active')) return true;
-    if (document.getElementById('townMenu') || document.getElementById('endingOverlay')) return true;
+    if (!game || !game.classList.contains('active')) return true;  // forge / character studio stays paused
+    const menu = document.getElementById('townMenu');
+    if (menu && menu.dataset.live !== '1') return true;
+    if (document.getElementById('endingOverlay')) return true;
     return !!endingOpen;
 }
 
@@ -2089,6 +2091,9 @@ function updateCooking() {
     } else {
         showMessage(`Cooking fish... (${cookJob.remaining} left)`);
     }
+    const menu = document.getElementById('townMenu');
+    if (menu && menu.dataset.live === '1' && menu.querySelector('h3')?.textContent === "Chef's House")
+        openStation('fire');   // keep raw-fish count and job status current
 }
 
 // Opens a station's menu on arrival; fishing repeats until you walk away
@@ -2112,9 +2117,11 @@ function closeMenu() {
 }
 
 function openMenu(title, options) {
+    const wasLive = document.getElementById('townMenu')?.dataset.live === '1';
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
+    if (wasLive) menu.dataset.live = '1';
     menu.style.cssText = 'position:absolute;left:230px;top:80px;width:340px;max-height:440px;overflow:auto;' +
         'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
         'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:10px;z-index:9999;';
@@ -2130,13 +2137,16 @@ function openMenu(title, options) {
         menu.appendChild(b);
     }
     document.getElementById('gameScreen').appendChild(menu);
+    return menu;
 }
 
 // Quantity picker for banking items, moving coins, and selling stacks at the shop.
 function openAmountPicker(title, max, onConfirm) {
+    const wasLive = document.getElementById('townMenu')?.dataset.live === '1';
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
+    if (wasLive) menu.dataset.live = '1';
     menu.style.cssText = 'position:absolute;left:280px;top:150px;width:270px;overflow:auto;' +
         'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
         'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:12px;z-index:9999;';
@@ -2271,7 +2281,7 @@ return;
                 withdrawBankItem(n, qty);
                 openStation('bank');
             })]);
-        openMenu(`Bank: ${bankCoins} coins stored · You carry ${coins}`, [...coinOptions, ...deposit, ...withdraw]);
+        openMenu(`Bank: ${bankCoins} coins stored · You carry ${coins}`, [...coinOptions, ...deposit, ...withdraw]).dataset.live = '1';
     } else if (type === 'shop') {
         const sell = items.map(({ item, i }) => {
             const price = itemSellPrice(item);
@@ -2293,7 +2303,7 @@ return;
                 updateSavedInventory();
                 openStation('shop');
             }],
-            ...potionOffers(), ...sell]);
+            ...potionOffers(), ...sell]).dataset.live = '1';
     } else if (type === 'quest') {
         openQuest();
     } else if (type === 'fire') {
@@ -2315,7 +2325,7 @@ return;
                 closeMenu();
                 showMessage(`Cooking ${n} fish... they will cook over time.`);
             }]
-        ]);
+        ]).dataset.live = '1';
     }
 }
 
