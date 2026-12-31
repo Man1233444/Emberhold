@@ -1421,9 +1421,11 @@ function saveProgress() {
             lastFloor: lastFloor ? Object.assign({}, lastFloor) : null
         } : null
     };
+    const [hp, sp, mp] = window.gameStats;
     db[activeUsername].progress = JSON.stringify({
         skills, inventory, equipment, coins, bank, bankCoins, quest, perks, economy: 2,
-        ending: playerEnding, attributes, savedInventory, checkpoint, location
+        ending: playerEnding, attributes, savedInventory, checkpoint, location,
+        stats: { hp: hp.current, sp: sp.current, mp: mp.current }
     }, storeItem);
     saveUsersToStorage(db);
 }
@@ -1468,6 +1470,17 @@ function loadProgress() {
         if (data.economy !== 2) { perks = {}; coins = 0; }   // fresh start for the new prices
         if (data.attributes) Object.assign(attributes, data.attributes);
         applyPerks();
+        const [hp, sp, mp] = window.gameStats;
+        if (data.stats) {
+            if (Number.isFinite(data.stats.hp)) hp.current = Math.max(0, Math.min(data.stats.hp, hp.max));
+            if (Number.isFinite(data.stats.sp)) sp.current = Math.max(0, Math.min(data.stats.sp, sp.max));
+            if (Number.isFinite(data.stats.mp)) mp.current = Math.max(0, Math.min(data.stats.mp, mp.max));
+        } else {
+            // Older saves didn't store HP/SP/MP; start them at their full upgraded max.
+            hp.current = hp.max;
+            sp.current = sp.max;
+            mp.current = mp.max;
+        }
         bank = data.bank || [];
         bankCoins = data.bankCoins || 0;
         if (data.quest && data.quest.list === 3) quest = data.quest;   // old quest lists start over
@@ -1475,6 +1488,8 @@ function loadProgress() {
         savedInventory = data.savedInventory || null;
         checkpoint = data.checkpoint || null;
         restoreLocation(data.location);
+    } else {
+        applyPerks();
     }
     setInterval(saveProgress, 2000);
 }
@@ -3141,7 +3156,7 @@ function levelAttribute(id) {
     if (coins < cost) return showMessage(`You need ${cost} coins`);
     coins -= cost;
     attributes[id]++;
-    applyPerks();
+    applyPerks(true);
     saveProgress();
     showMessage(`${ATTRIBUTE_LIST.find(a => a.id === id).name} raised to ${attributes[id]}!`);
     openLevelUp();
@@ -3175,13 +3190,18 @@ const meleeBonus = () => (boosted('strength') ? 10 : 0) + (attributes.strength -
 const magicBonus = () => (attributes.intelligence - 10) * 2
     + (perks.spark ? 8 : 0) + (perks.archmage ? 15 : 0) + (perks.mastery || 0);
 
-function applyPerks() {
+function applyPerks(fillNew) {
     const [hp, sp, mp] = window.gameStats;
+    const old = [hp.max, sp.max, mp.max];
     hp.max = 100 + (attributes.vitality - 10) * 20
         + (perks.vitality ? 40 : 0) + (perks.titan ? 60 : 0) + (perks.mastery || 0) * 5;
     sp.max = 100 + (attributes.endurance - 10) * 15 + (perks.endurance ? 50 : 0);
     mp.max = 100 + (attributes.intelligence - 10) * 10 + (perks.focus ? 50 : 0);
-    for (const stat of [hp, sp, mp]) stat.current = Math.min(stat.current, stat.max);
+    [hp, sp, mp].forEach((stat, i) => {
+        const gained = stat.max - old[i];
+        if (fillNew && gained > 0) stat.current += gained;   // leveling up gives the extra HP/SP/MP
+        stat.current = Math.max(0, Math.min(stat.current, stat.max));
+    });
     if (homeButton) homeButton.style.display = perks.home ? '' : 'none';
 }
 
@@ -3205,7 +3225,7 @@ function buyMastery() {
 }
 
 function finishPurchase(name) {
-    applyPerks();
+    applyPerks(true);
     saveProgress();
     showMessage(`You learned ${name}!`);
     openSkillTree();
