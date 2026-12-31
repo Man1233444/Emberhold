@@ -693,7 +693,7 @@ if (!ctx) {
             if (c.x < cameraX - TILE_W || c.x > cameraX + GAME_VIEW_WIDTH + TILE_W
                 || c.y < cameraY - TILE_H || c.y > cameraY + GAME_VIEW_HEIGHT + TILE_H) continue;
             drawDungeonFloorTile(builtDungeon, gx, gy, screenX, screenY);
-            const oreRock = activeRocks.find(r => !r.exit && !r.entrance && !r.descend && !r.bonfire &&
+            const oreRock = activeRocks.find(r => !r.exit && !r.entrance && !r.descend && !r.bank &&
                 Math.abs(c.x - r.x) / (TILE_W / 2) + Math.abs(c.y - r.y) / (TILE_H / 2) <= 1);
             if (oreRock) oreFloorTiles.push({ rock: oreRock, screenX, screenY });
         }
@@ -869,8 +869,8 @@ const aim = navAim();
         for (const w of visibleDungeonWalls(cameraX, cameraY)) renderQueue.push({ type: 'dungeonwall', ySortValue: w.ySort, data: w });
         const exit = builtDungeon.spots.find(s => s.exit);
         if (exit) renderQueue.push({ type: 'dungeonexit', ySortValue: exit.y, data: exit });
-        for (const s of builtDungeon.spots) if (s.bonfire)
-            renderQueue.push({ type: 'bonfire', ySortValue: s.y, data: s });
+        for (const s of builtDungeon.spots) if (s.bank)
+            renderQueue.push({ type: 'bank', ySortValue: s.y, data: s });
         for (const s of builtDungeon.spots) if (s.descend && descendUnlocked(s))
             renderQueue.push({ type: 'descend', ySortValue: s.y, data: s });
     } else {
@@ -1018,8 +1018,8 @@ drawStation(renderQueue[i].data, cameraX, cameraY);
         else if (renderQueue[i].type === 'descend') {
             drawDungeonDescend(renderQueue[i].data, cameraX, cameraY);
         }
-        else if (renderQueue[i].type === 'bonfire') {
-            drawBonfire(renderQueue[i].data, cameraX, cameraY);
+        else if (renderQueue[i].type === 'bank') {
+            drawDungeonBank(renderQueue[i].data, cameraX, cameraY);
         }
     else {
         let t = renderQueue[i].data;
@@ -1363,7 +1363,7 @@ function gainXp(skill, amount) {
 
 let deadForever = false;
 let savedInventory = null;     // kept while a Save Stone is carried in the inventory
-let checkpoint = null;         // last dungeon bonfire rested at
+let checkpoint = null;         // last dungeon bank used for respawn
 let playerEnding = null;
 // Offline permanent death; net.js replaces this with the server-backed version online.
 window.finalDeath = function () {
@@ -1394,11 +1394,47 @@ function saveProgress() {
     const db = getUsersFromStorage();
     if (!db[activeUsername]) return;
     // pictures are stored as their data text
+    const location = {
+        x: playerX, y: playerY,
+        dungeon: builtDungeon ? {
+            id: builtDungeon.baseId || builtDungeon.id,
+            level: dungeonLevel,
+            returnPos: Object.assign({}, dungeonReturn)
+        } : null,
+        cave: builtCave ? {
+            map: builtCave,
+            returnPos: Object.assign({}, caveReturn),
+            lastFloor: lastFloor ? Object.assign({}, lastFloor) : null
+        } : null
+    };
     db[activeUsername].progress = JSON.stringify({
         skills, inventory, equipment, coins, bank, bankCoins, quest, perks, economy: 2,
-        ending: playerEnding, attributes, savedInventory, checkpoint
+        ending: playerEnding, attributes, savedInventory, checkpoint, location
     }, storeItem);
     saveUsersToStorage(db);
+}
+
+// Restore where the character was when the page closed, so refreshing cannot escape danger.
+function restoreLocation(loc) {
+    if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y)) return;
+    builtDungeon = null;
+    builtCave = null;
+    dungeonLevel = 1;
+    if (loc.cave && loc.cave.map) {
+        builtCave = loc.cave.map;
+        caveReturn = loc.cave.returnPos || caveReturn;
+        lastFloor = loc.cave.lastFloor || { x: builtCave.start.x, y: builtCave.start.y - 30 };
+        teleport(loc.x, loc.y);
+    } else if (loc.dungeon && loc.dungeon.id) {
+        const base = getDungeons().find(d => d.id === loc.dungeon.id);
+        if (!base) return teleport(12000, 12000);
+        dungeonReturn = loc.dungeon.returnPos || { x: base.x, y: base.y + 70 };
+        dungeonLevel = Math.max(1, Math.min(MAX_DUNGEON_LEVEL, loc.dungeon.level || 1));
+        builtDungeon = buildDungeon(base, dungeonLevel);
+        teleport(loc.x, loc.y);
+    } else {
+        teleport(loc.x, loc.y);
+    }
 }
 
 function loadProgress() {
@@ -1421,9 +1457,11 @@ function loadProgress() {
         playerEnding = data.ending || null;
         savedInventory = data.savedInventory || null;
         checkpoint = data.checkpoint || null;
+        restoreLocation(data.location);
     }
     setInterval(saveProgress, 2000);
 }
+window.addEventListener('beforeunload', () => { if (progressLoaded) saveProgress(); });
 
 // ---------- Materials, mining, combat and inventory ----------
 const MATERIALS = {
@@ -1504,8 +1542,8 @@ targetSlime = getActiveSlimes().find(s => s.hp > 0 && Math.hypot(x - s.x, y - (s
     const rock = getActiveRocks().find(r => !r.respawn
         && (!r.descend || descendUnlocked(r)) && Math.hypot(x - r.x, y - r.y) <= 45);
     if (rock) {
-        const need = (rock.exit || rock.descend || rock.bonfire) ? 0 : MATERIALS[rock.ore].mine;
-        if (rock.inside && !rock.exit && !rock.descend && !rock.bonfire && levelOf('mining') < need)
+        const need = (rock.exit || rock.descend || rock.bank) ? 0 : MATERIALS[rock.ore].mine;
+        if (rock.inside && !rock.exit && !rock.descend && !rock.bank && levelOf('mining') < need)
             return showMessage(`You need Mining level ${need} for ${rock.ore}`);
         targetRock = rock;
         targetX = rock.x;
@@ -1566,15 +1604,15 @@ function updateActions() {
     if (targetRock && targetRock.exit && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         if (builtCave) leaveCave(); else leaveDungeon();
     }
-    if (targetRock && targetRock.bonfire && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
+    if (targetRock && targetRock.bank && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         targetRock = null;
-        restAtBonfire();
+        useDungeonBank();
     }
     if (targetRock && targetRock.descend && descendUnlocked(targetRock)
         && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         descendDungeon();
     }
-    if (targetRock && !targetRock.exit && !targetRock.entrance && !targetRock.descend && !targetRock.bonfire
+    if (targetRock && !targetRock.exit && !targetRock.entrance && !targetRock.descend && !targetRock.bank
         && Math.hypot(playerX - targetRock.x, playerY - targetRock.y) <= 45) {
         currentDirection = 3;
         if (++mineTimer < Math.max(40, 90 - levelOf('mining')) * (perks.miner ? 0.7 : 1)) return;
@@ -1681,44 +1719,35 @@ function drawDungeonDescend(spot, cameraX, cameraY) {
     ctx.fillText(label, x - ctx.measureText(label).width / 2, y - 39);
 }
 
-// Dark Souls style bonfire in the dungeon: a planted sword and a warm ember flame.
-function drawBonfire(spot, cameraX, cameraY) {
+// Dungeon bank kiosk: opens the same bank menu as town and saves your respawn point.
+function drawDungeonBank(spot, cameraX, cameraY) {
     const x = spot.x - cameraX, y = spot.y - cameraY;
     if (x < -160 || x > GAME_VIEW_WIDTH + 160 || y < -160 || y > GAME_VIEW_HEIGHT + 160) return;
-    const t = Date.now() / 180;
-    const glow = ctx.createRadialGradient(x, y - 18, 4, x, y - 18, 72);
-    glow.addColorStop(0, 'rgba(255,150,45,.42)');
-    glow.addColorStop(0.5, 'rgba(210,80,20,.16)');
+    const glow = ctx.createRadialGradient(x, y - 16, 4, x, y - 16, 68);
+    glow.addColorStop(0, 'rgba(255,205,90,.30)');
+    glow.addColorStop(0.5, 'rgba(180,130,40,.12)');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(x, y - 18, 72, 0, Math.PI * 2); ctx.fill();
-    // ash mound and embers
-    ctx.fillStyle = '#2a201a';
-    ctx.beginPath(); ctx.ellipse(x, y, 30, 14, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#5b3b24';
-    ctx.beginPath(); ctx.ellipse(x, y - 2, 22, 9, 0, 0, Math.PI * 2); ctx.fill();
-    // sword planted through the coals
-    ctx.strokeStyle = '#8c7a63'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x, y - 46); ctx.stroke();
-    ctx.strokeStyle = '#b99a5b'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(x - 11, y - 24); ctx.lineTo(x + 11, y - 24); ctx.stroke();
-    // flickering flame
-    const flick = Math.sin(t) * 3, flick2 = Math.cos(t * 1.4) * 2;
-    ctx.fillStyle = '#d84d12';
-    ctx.beginPath(); ctx.moveTo(x - 14, y - 4);
-    ctx.quadraticCurveTo(x - 10 + flick, y - 30, x + flick2, y - 42 - flick);
-    ctx.quadraticCurveTo(x + 12 + flick, y - 28, x + 14, y - 4); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ff9d2e';
-    ctx.beginPath(); ctx.moveTo(x - 8, y - 4);
-    ctx.quadraticCurveTo(x - 5 + flick, y - 22, x + flick2, y - 32);
-    ctx.quadraticCurveTo(x + 7 + flick, y - 20, x + 8, y - 4); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ffe29a';
-    ctx.beginPath(); ctx.ellipse(x + flick2 * 0.5, y - 10, 4, 8, 0, 0, Math.PI * 2); ctx.fill();
-    const label = 'Bonfire (rest)';
+    ctx.beginPath(); ctx.arc(x, y - 16, 68, 0, Math.PI * 2); ctx.fill();
+    // stone pedestal and iron-banded bank chest
+    ctx.fillStyle = '#2b241c';
+    ctx.beginPath(); ctx.ellipse(x, y, 32, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4a3b2a';
+    ctx.fillRect(x - 26, y - 30, 52, 30);
+    ctx.fillStyle = '#6e4a24';
+    ctx.fillRect(x - 22, y - 38, 44, 24);
+    ctx.fillStyle = '#8a6734';
+    ctx.fillRect(x - 22, y - 38, 44, 6);
+    ctx.fillStyle = '#c9a34a';
+    ctx.fillRect(x - 22, y - 24, 44, 3);
+    ctx.fillRect(x - 4, y - 38, 8, 24);
+    ctx.fillStyle = '#ffd36b';
+    ctx.fillRect(x - 3, y - 22, 6, 6);
+    const label = 'Bank (store)';
     ctx.font = 'bold 11px sans-serif';
     ctx.fillStyle = '#000';
     ctx.fillText(label, x - ctx.measureText(label).width / 2 + 1, y + 24);
-    ctx.fillStyle = '#ffb85c';
+    ctx.fillStyle = '#ffd36b';
     ctx.fillText(label, x - ctx.measureText(label).width / 2, y + 23);
 }
 
@@ -1759,7 +1788,7 @@ function drawStatusPanel() {
     ctx.fillText(`Lv ${playerLevel()}  STR ${attributes.strength}  VIT ${attributes.vitality}  END ${attributes.endurance}`, 813, 486);
     const weaponPower = equipment.weapon ? (equipment.weapon.power || 0) : 0;
     ctx.fillStyle = '#9fd38a';
-    ctx.fillText(`WPN ${weaponPower}  Save ${hasSaveStone() ? 'ON' : 'OFF'}${checkpoint ? '  Fire L' + checkpoint.level : ''}`, 813, 495);
+    ctx.fillText(`WPN ${weaponPower}  Save ${hasSaveStone() ? 'ON' : 'OFF'}${checkpoint ? '  Bank L' + checkpoint.level : ''}`, 813, 495);
 }
 
 // Back walls of each room, drawn in y-order so players and skeletons pass in front of them.
@@ -2768,11 +2797,11 @@ function buildDungeon(d, level = 1) {
     const c = worldOf(exitWall.gx, exitWall.gy);
     const wallX = exitWall.col === 0 ? c.x - 128 : c.x;
     const wallY = c.y - 128;
-    // Dark Souls style bonfire in the start hall: rest to save and set your respawn point.
-    const fire = worldOf(spawnCell.gx, spawnCell.gy - 1);
+    // Bank kiosk in the start hall: store items/coins and set your death respawn point.
+    const vault = worldOf(spawnCell.gx, spawnCell.gy - 1);
     spots.push({
-        id: `ds:${suffix}${d.id}:bonfire`, x: fire.x, y: fire.y,
-        ore: d.ore, respawn: 0, inside: true, bonfire: true
+        id: `ds:${suffix}${d.id}:bank`, x: vault.x, y: vault.y,
+        ore: d.ore, respawn: 0, inside: true, bank: true
     });
     // No mineable ore veins in dungeons: skeletons drop the ore instead.
     spots.push({
@@ -2923,8 +2952,8 @@ function drawDurability() {
 
 
 // Dying loses your backpack and coins, unless a Save Stone kept your inventory.
-// Worn armor, your weapon, the bank and attributes are safe; a dungeon bonfire
-// lets you wake back up inside the dungeon instead of in town.
+// Worn armor, your weapon, the bank and attributes are safe; a dungeon bank
+// sets your respawn point inside the dungeon instead of in town.
 function die(reason) {
     const [hp, sp, mp] = window.gameStats;
     const cp = checkpoint;
@@ -2938,30 +2967,27 @@ function die(reason) {
     fishingSpot = false;
     dungeonLevel = cp ? cp.level : 1;
     closeMenu();
-    let wokeAtBonfire = false;
+    let wokeAtBank = false;
     if (cp) {
         const base = getDungeons().find(d => d.id === cp.baseId);
         if (base) {
             dungeonReturn = Object.assign({}, cp.returnPos || { x: base.x, y: base.y + 70 });
             const inside = buildDungeon(base, cp.level);
             teleport(inside.spawn.x, inside.spawn.y);
-            wokeAtBonfire = true;
+            wokeAtBank = true;
         }
     }
-    if (!wokeAtBonfire) teleport(12000, 12000);
+    if (!wokeAtBank) teleport(12000, 12000);
     if (backup) {
         try { inventory = JSON.parse(backup, reviveItem); } catch (e) { console.error(e); }
     }
     saveProgress();
-    showMessage(`${reason} ${wokeAtBonfire ? 'You awoke at the dungeon bonfire.' : 'You returned to the safe town.'}` +
+    showMessage(`${reason} ${wokeAtBank ? 'You awoke at the dungeon bank.' : 'You returned to the safe town.'}` +
         (backup ? ' Your Save Stone kept all your items!' : ' You lost your backpack and coins.'));
 }
 
-function restAtBonfire() {
-    const [hp, sp, mp] = window.gameStats;
-    hp.current = hp.max;
-    sp.current = sp.max;
-    mp.current = mp.max;
+function useDungeonBank() {
+    if (!builtDungeon) return;
     checkpoint = {
         baseId: builtDungeon.baseId || builtDungeon.id,
         level: dungeonLevel,
@@ -2969,8 +2995,8 @@ function restAtBonfire() {
     };
     updateSavedInventory();
     saveProgress();
-    showMessage('You rested at the dungeon bonfire. Progress saved — you will wake here if you die.');
-    openLevelUp();
+    showMessage('Dungeon bank opened. Progress saved — you will wake here if you die.');
+    openStation('bank');
 }
 
 // Beating the Final Boss wins the game: return to the safe town, or die forever.
