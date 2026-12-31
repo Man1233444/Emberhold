@@ -650,9 +650,22 @@ if (typeof window !== 'undefined') window.toggleMusic = toggleMusic;
 const TILE_W = 256; 
 const TILE_H = 128; 
 
+// Pause the world while the player is in the forge/studio, login screens, or a menu.
+function isWorldPaused() {
+    const game = document.getElementById('gameScreen');
+    if (!game || !game.classList.contains('active')) return true;
+    if (document.getElementById('townMenu') || document.getElementById('endingOverlay')) return true;
+    return !!endingOpen;
+}
+
 function gameLoop() {
     if (!progressLoaded) loadProgress();
 if (!ctx) {
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+    if (isWorldPaused()) {
+        updateMusic();
         requestAnimationFrame(gameLoop);
         return;
     }
