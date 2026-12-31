@@ -43,3 +43,27 @@ node server.js
 ```
 
 Then open `http://localhost:3000`.
+
+## Credits / Assets
+
+This project uses third-party assets. Where known, sources and licenses are listed below. Please keep attribution with any redistribution as required by the original licenses.
+
+### Art / Tiles
+- **Screaming Brain Studios (itch.io) isometric packs** (CC0 / Public Domain): `SBS - Isometric Floor Tiles - Large 256x128`, `SBS - Isometric Wall Pack - Large`, `SBS - Isometric Town Pack`, `SBS - Isometric Overworld Pack - Large`, `SBS - Isometric Pathways Pack - Large`, `SBS - Isometric Object Pack`. Source: https://screamingbrainstudios.itch.io/ (license text included in the SBS packs: CC0/Public Domain).
+- **Pixel Worlds – 112 Market & Town Props (Free)** by **SdavGha** (itch.io) — referenced in code as `props_1x1.png`, `props_2x2.png`, `props_4x4.png` (market/town prop tilesets). Source: https://sdavgha.itch.io/pixel-worlds-market-town-props. License (per itch.io page): free for commercial/non-commercial use, editing allowed, no attribution required, do not resell/redistribute the files themselves.
+- **Admurin's Fishing Items** (`itemsfishinga.png`) by **Admurin** (OpenGameArt.org / itch.io). Source: https://opengameart.org/content/admurins-fishing-items. License: GPL 3.0 (OGA page). Attribution requested: `https://admurin.itch.io/ - Admurin`.
+- **Pixel art sword slash effect** (`pixel_art_sword_slash_sprites.png`) by **tbbk** (OpenGameArt.org). Source: https://opengameart.org/content/pixel-art-sword-slash-effect. License: CC0.
+- **LPC Male Sheets** (`maleorcfullsheet.png`) by **makrohn / MadMarcel / Matthew Krohn / Stephen Challener (Sinbad/Zi Ye) et al.** (OpenGameArt.org). Source: https://opengameart.org/content/lpc-male-sheets. License: CC-BY-SA 3.0 / GPL 3.0 / OGA-BY 3.0.
+- **[LPC] Skeleton** (`skeleton.png`) by **wulax** (submitted by rhimlock; spear animation additions noted on OGA page) (OpenGameArt.org). Source: https://opengameart.org/content/lpc-skeleton. License: CC-BY-SA 3.0 / GPL 3.0.
+- **Top-Down RPG Slime Creatures Pixel Art** (`Slime1_*` sprites) by **CraftPix.net 2D Game Assets** (OpenGameArt.org). Source: https://opengameart.org/content/top-down-rpg-slime-creatures-pixel-art. License: OGA-BY 3.0.
+- **Roguelike/RPG Items** (`roguelikeitems.png`) by **Joe Williamson (@JoeCreates)** (OpenGameArt.org) — same filename/asset family as the OGA pack, but the local file size differs from the OGA version (possibly modified/packed). Source: https://opengameart.org/content/roguelikerpg-items. License: CC-BY-SA 3.0.
+- **Isometric Trees** (`trees_01.png`) by **rubberduck** (OpenGameArt.org) — same filename/asset family as the OGA pack, but the local file size differs from the OGA source (possibly resized/derived). Source: https://opengameart.org/content/isometric-trees-1. License: CC0.
+- **PVGames Infernus Free Assets** (`PVGames_Infernus_Free.zip`, present in repo; dungeon decor code references Infernus) by **PVGames / Pioneer Valley Games**. Source: PVGames (pack README included in zip). License/terms (per included readme): usable in commercial/non-commercial projects; do not resell or distribute the resources freely, either as-is or edited.
+- **Dungeon/building images** (`dungeon_floor.png`, `dungeon_wall.png`, `dungeon_buildings.png`, `dungeon_gothic_overlay.png`): dungeon interior assets used by the game (dungeon decor code notes Infernus/PVGames floor/furniture usage; confirm exact provenance before reuse).
+- **Unconfirmed/custom**: `Map.png`, `Cave.png`, `player.png` — no embedded source/license metadata found in the files; provenance not confirmed in repo history.
+
+### Music
+- **"Sylvan Waltz (Standard looped version)"** (`Otto Halmén - Sylvan Waltz.mp3`) by **Otto Halmén** (OpenGameArt.org). Source: https://opengameart.org/content/sylvan-waltz-standard-looped-version. License: CC-BY 3.0 / OGA-BY 3.0.
+- **"Nuclear Cave (Loop)"** (`nuclear_cave.mp3`) by **Hazmat Harry** (OpenGameArt.org). Source: https://opengameart.org/content/nuclear-cave-loop. License: CC0.
+
+*If you are an asset author and want attribution/license details corrected, please open an issue or PR.*
