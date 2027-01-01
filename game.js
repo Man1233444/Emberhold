@@ -1495,14 +1495,28 @@ function loadProgress() {
         bank = data.bank || [];
         bankCoins = data.bankCoins || 0;
         if (data.quest) {
-            quest = data.quest;
-            quest.events = quest.events || {};
-            if ((quest.list || 3) < 4) {
-                // Keep completed quests done: shift existing players past the new tutorial quests
-                // to the matching quest (or endless task) they were already on.
-                quest.number = (quest.number || 0) + TUTORIAL_COUNT;
-                quest.list = 4;
+            const old = data.quest;
+            quest = {
+                list: 5,
+                completed: old.completed !== undefined ? old.completed : (old.number || 0),
+                active: false, current: null, offers: [],
+                kills: old.kills || 0, deepest: old.deepest || 0, events: old.events || {}
+            };
+            if ((old.list || 3) < 5) {
+                // Carry veterans over to the selectable quest board: keep completed count,
+                // dungeon depth, items and whatever quest they were working on.
+                quest.offers = generateQuestOffers();
+                if (old.active) quest.current = legacyQuestOffer(old.number || 0);
+                quest.active = !!quest.current;
+                if (!quest.current || !quest.current.kill) quest.kills = 0;
+                if (!quest.current || !quest.current.event) quest.events = {};
+            } else {
+                quest.active = !!old.active && !!old.current;
+                quest.current = old.current || null;
+                quest.offers = Array.isArray(old.offers) && old.offers.length === 3 ? old.offers : generateQuestOffers();
             }
+        } else {
+            quest.offers = generateQuestOffers();
         }
         playerEnding = data.ending || null;
         savedInventory = data.savedInventory || null;
@@ -2354,62 +2368,140 @@ const ARMOR = [
     { slot: 'body', name: 'Chestplate', ore: 6, share: 2 },
     { slot: 'legs', name: 'Leggings', ore: 4, share: 1.5 }
 ];
-// The first quests teach the basics in order. Each one introduces a different system.
-const TUTORIAL_QUESTS = [
-    { text: 'Chop a tree and bring me 5 Logs (click trees in the woods)', item: 'Logs', need: 5, reward: 20 },
-    { text: 'Mine 3 Copper Ore in the Copper Halls near town (click ore rocks)', item: 'Copper Ore', need: 3, reward: 35 },
-    { text: 'Catch 3 Raw Fish at the coast (click the water)', item: 'Raw Fish', need: 3, reward: 45 },
-    { text: "Cook 2 fish at the Chef's House and bring me 2 Cooked Fish", item: 'Cooked Fish', need: 2, reward: 60 },
-    { text: 'Craft your own weapon at the Forge (draw and classify it)', event: 'craft', need: 1, reward: 80 },
-    { text: 'Deposit 20 coins in the Bank (your coins are safe there)', event: 'bank', need: 20, reward: 60 },
-    { text: 'Defeat 5 Slimes around town (click a slime to attack)', kill: 'Slime', need: 5, reward: 25 },
-    { text: 'Buy something at the Shop (bread, potions or a Save Stone)', event: 'shop', need: 1, reward: 40 },
-    { text: 'Enter a dungeon building and use its Bank (sets your respawn)', event: 'dungeonBank', need: 1, reward: 150 }
-];
-const QUESTS = [
-    ...TUTORIAL_QUESTS,
-    { text: 'Defeat 5 Slimes around town', kill: 'Slime', need: 5, reward: 25 },
-    { text: 'Bring me 10 Logs', item: 'Logs', need: 10, reward: 30 },
-    { text: 'Bring me 5 Copper Ore (mine in the Copper Halls near town)', item: 'Copper Ore', need: 5, reward: 60 },
-    { text: "Bring me 3 Cooked Fish (fish at the coast, cook at the Chef's House)", item: 'Cooked Fish', need: 3, reward: 80 },
-    { text: 'Defeat 5 Orcs, far out in the wilds', kill: 'Orc', need: 5, reward: 120 },
-    { text: 'Bring me 5 Iron Ore (mine in the Iron Keeps further out)', item: 'Iron Ore', need: 5, reward: 160 },
-    { text: 'Explore the dungeon maze and defeat 8 Skeletons', kill: 'Skeleton', need: 8, reward: 240 },
-    { text: 'Beat a Skeleton King and descend to Level 5 (Cave hole in his room)', depth: 5, need: 5, reward: 300 },
-    { text: 'Bring me 5 Mithril Ore (skeletons drop it in deeper levels)', item: 'Mithril Ore', need: 5, reward: 350 },
-    { text: 'Descend to Level 15 of any dungeon', depth: 15, need: 15, reward: 520 }
-];
-const TUTORIAL_COUNT = TUTORIAL_QUESTS.length;
-let quest = { number: 0, active: false, kills: 0, deepest: 0, events: {}, list: 4 };
+// Quest board: the Elder posts 3 quests appropriate to your level and attributes; pick one.
+// Tough goals (Orcs, Skeletons, Skeleton King / Level 5) only appear once you're strong enough.
+const QUEST_TEMPLATES = [
+    // Guided starter quests: teach each system one at a time
+    { id: 't_logs', group: 'gather', tutorial: true, minLevel: 1, item: 'Logs', base: 5, pay: 20,
+      text: n => `Chop trees and bring me ${n} Logs (click trees in the woods)` },
+    { id: 't_copper', group: 'gather', tutorial: true, minLevel: 1, item: 'Copper Ore', base: 3, pay: 35,
+      text: n => `Mine ${n} Copper Ore in the Copper Halls near town` },
+    { id: 't_fish', group: 'gather', tutorial: true, minLevel: 1, item: 'Raw Fish', base: 3, pay: 45,
+      text: n => `Catch ${n} Raw Fish at the coast (click the water)` },
+    { id: 't_cook', group: 'skill', tutorial: true, minLevel: 1, item: 'Cooked Fish', base: 2, pay: 60,
+      text: n => `Cook ${n} fish at the Chef's House and bring me ${n} Cooked Fish` },
+    { id: 't_craft', group: 'skill', tutorial: true, minLevel: 1, event: 'craft', base: 1, fixed: true, pay: 80,
+      text: () => 'Craft your own weapon at the Forge (draw and classify it)' },
+    { id: 't_bank', group: 'skill', tutorial: true, minLevel: 1, event: 'bank', base: 20, pay: 60,
+      text: n => `Deposit ${n} coins in the Bank (your coins are safe there)` },
+    { id: 't_slimes', group: 'combat', tutorial: true, minLevel: 1, kill: 'Slime', base: 5, pay: 25,
+      text: n => `Defeat ${n} Slimes around town (click a slime to attack)` },
+    { id: 't_shop', group: 'skill', tutorial: true, minLevel: 1, event: 'shop', base: 1, fixed: true, pay: 40,
+      text: () => 'Buy something at the Shop (bread, potions or a Save Stone)' },
+    { id: 't_dbank', group: 'skill', tutorial: true, minLevel: 4, event: 'dungeonBank', base: 1, fixed: true, pay: 150,
+      text: () => 'Enter a dungeon building and use its Bank (sets your respawn)' },
 
-// After the guided quests, the Elder hands out tasks forever, each round a bit bigger
-const TASKS = [
-    ['kill', 'Slime', 8, 20], ['item', 'Logs', 15, 25], ['item', 'Copper Ore', 8, 45], ['kill', 'Orc', 6, 70],
-    ['item', 'Cooked Fish', 5, 50], ['item', 'Iron Ore', 8, 90], ['kill', 'Skeleton', 8, 130],
-    ['item', 'Mithril Ore', 8, 180], ['depth', null, 10, 220],
-    ['event', 'cook', 5, 60], ['event', 'craft', 1, 100], ['event', 'dungeonBank', 1, 140]
+    // Open-ended quests, unlocked by player level and attributes
+    { id: 'logs', group: 'gather', minLevel: 1, item: 'Logs', base: 10, max: 30, pay: 35,
+      text: n => `Bring me ${n} Logs` },
+    { id: 'copper', group: 'gather', minLevel: 1, item: 'Copper Ore', base: 5, max: 20, pay: 50,
+      text: n => `Bring me ${n} Copper Ore (mine in the Copper Halls near town)` },
+    { id: 'fish', group: 'gather', minLevel: 1, item: 'Raw Fish', base: 4, max: 15, pay: 45,
+      text: n => `Catch ${n} Raw Fish at the coast` },
+    { id: 'cook', group: 'skill', minLevel: 1, event: 'cook', base: 3, max: 12, pay: 55,
+      text: n => `Cook ${n} fish at the Chef's House` },
+    { id: 'bank', group: 'skill', minLevel: 1, event: 'bank', base: 30, max: 300, pay: 45,
+      text: n => `Deposit ${n} coins in the Bank` },
+    { id: 'craft', group: 'skill', minLevel: 2, event: 'craft', base: 1, fixed: true, pay: 70,
+      text: () => 'Craft a piece of gear at the Forge' },
+    { id: 'slimes', group: 'combat', minLevel: 1, kill: 'Slime', base: 6, max: 20, pay: 35,
+      text: n => `Defeat ${n} Slimes around town` },
+    { id: 'dbank', group: 'skill', minLevel: 4, event: 'dungeonBank', base: 1, fixed: true, pay: 120,
+      text: () => 'Use a Bank inside a dungeon to set a checkpoint' },
+    { id: 'iron', group: 'gather', minLevel: 5, item: 'Iron Ore', base: 4, max: 18, pay: 110,
+      text: n => `Bring me ${n} Iron Ore (mine in the Iron Keeps further out)` },
+    { id: 'orcs', group: 'combat', minLevel: 7, minStat: { vitality: 12, strength: 12 },
+      kill: 'Orc', base: 4, max: 14, pay: 140,
+      text: n => `Defeat ${n} Orcs, far out in the wilds` },
+    { id: 'skeletons', group: 'combat', minLevel: 10, minStat: { vitality: 14, strength: 14 },
+      kill: 'Skeleton', base: 4, max: 16, pay: 220,
+      text: n => `Defeat ${n} Skeletons in a dungeon` },
+    { id: 'mithril', group: 'gather', minLevel: 12, minStat: { vitality: 14 },
+      item: 'Mithril Ore', base: 3, max: 12, pay: 240,
+      text: n => `Bring me ${n} Mithril Ore (skeletons drop it in deeper levels)` },
+    { id: 'depth3', group: 'depth', minLevel: 9, minStat: { vitality: 13 }, depth: 3, fixed: true, pay: 200,
+      text: n => `Descend to Level ${n} of any dungeon` },
+    { id: 'depth5', group: 'depth', minLevel: 18, minStat: { vitality: 18, strength: 18 },
+      depth: 5, fixed: true, pay: 420,
+      text: n => `Beat a Skeleton King and descend to Level ${n} (Cave hole in his room)` },
+    { id: 'depth10', group: 'depth', minLevel: 30, minStat: { vitality: 26, strength: 24 },
+      depth: 10, fixed: true, pay: 850, text: n => `Descend to Level ${n} of any dungeon` },
+    { id: 'depth20', group: 'depth', minLevel: 50, minStat: { vitality: 36, strength: 34 },
+      depth: 20, fixed: true, pay: 1800, text: n => `Descend to Level ${n} of any dungeon` }
 ];
-const TASK_EVENT_TEXT = {
-    cook: n => `Cook ${n} fish at the Chef's House`,
-    craft: n => `Craft ${n} item${n > 1 ? 's' : ''} at the Forge`,
-    dungeonBank: n => `Use a dungeon Bank ${n} time${n > 1 ? 's' : ''}`
-};
-function questAt(number) {
-    if (number < QUESTS.length) return QUESTS[number];
-    const k = number - QUESTS.length, round = Math.floor(k / TASKS.length);
-    const [type, target, amount, pay] = TASKS[k % TASKS.length];
-    const reward = Math.round(pay * (1 + round * 0.2));
-    if (type === 'depth') {
-        const lvl = Math.min(MAX_DUNGEON_LEVEL, Math.round(amount + round * 6));
-        return { text: `Task ${number + 1}: Descend to Level ${lvl} of any dungeon`, depth: lvl, need: lvl, reward };
-    }
-    const need = (type === 'event' && amount <= 2) ? amount : Math.min(80, Math.round(amount * (1 + round * 0.25)));
-    const verb = type === 'kill' ? `Defeat ${need} ${target}s`
-        : type === 'event' ? TASK_EVENT_TEXT[target](need)
-        : `Bring me ${need} ${target}`;
-    return { text: `Task ${number + 1}: ${verb}`, [type]: target, need, reward };
+const TUTORIAL_COUNT = QUEST_TEMPLATES.filter(t => t.tutorial).length;
+// Old linear quest chain, used only to carry an in-progress quest across save migration
+const LEGACY_QUESTS = [
+    ['item', 'Logs', 5], ['item', 'Copper Ore', 3], ['item', 'Raw Fish', 3], ['item', 'Cooked Fish', 2],
+    ['event', 'craft', 1], ['event', 'bank', 20], ['kill', 'Slime', 5], ['event', 'shop', 1], ['event', 'dungeonBank', 1],
+    ['kill', 'Slime', 5], ['item', 'Logs', 10], ['item', 'Copper Ore', 5], ['item', 'Cooked Fish', 3],
+    ['kill', 'Orc', 5], ['item', 'Iron Ore', 5], ['kill', 'Skeleton', 8], ['depth', null, 5],
+    ['item', 'Mithril Ore', 5], ['depth', null, 15]
+];
+let quest = { list: 5, completed: 0, active: false, current: null, offers: [], kills: 0, deepest: 0, events: {} };
+
+function legacyQuestOffer(number) {
+    const spec = LEGACY_QUESTS[number];
+    if (!spec) return null;
+    const [type, target, need] = spec;
+    const t = type === 'depth' ? null : QUEST_TEMPLATES.find(x => x[type] === target);
+    const offer = {
+        id: t ? t.id : `legacy_${number}`,
+        text: t ? t.text(need) : (type === 'depth' ? `Descend to Level ${need} of any dungeon` : `Legacy quest ${number + 1}`),
+        need, reward: t ? t.pay : 300, reqText: t ? questReqText(t) : ''
+    };
+    if (type === 'item') offer.item = target;
+    if (type === 'kill') offer.kill = target;
+    if (type === 'event') offer.event = target;
+    if (type === 'depth') offer.depth = need;
+    return offer;
 }
+
+function questAvailable(t) {
+    if (playerLevel() < (t.minLevel || 1)) return false;
+    for (const [stat, req] of Object.entries(t.minStat || {}))
+        if ((attributes[stat] || 10) < req) return false;
+    if (!!t.tutorial !== (quest.completed < TUTORIAL_COUNT)) return false;
+    if (t.depth && (quest.deepest || 0) < t.depth - 2) return false;  // never offer a depth you can't reach yet
+    return true;
+}
+
+function questReqText(t) {
+    const reqs = [`Lv ${t.minLevel || 1}+`];
+    for (const [stat, need] of Object.entries(t.minStat || {}))
+        reqs.push(`${stat.slice(0, 3).toUpperCase()} ${need}+`);
+    return reqs.join(' · ');
+}
+
+function makeQuestOffer(t) {
+    const tier = Math.min(20, Math.floor((playerLevel() - 1) / 2) + Math.floor(quest.completed / 3));
+    const need = t.fixed ? t.base : Math.min(t.max || 40, Math.round(t.base * (1 + tier * 0.1)));
+    const reward = Math.round((t.pay + tier * 10) * (1 + quest.completed * 0.02));
+    const offer = { id: t.id, text: t.text(need), need, reward, reqText: questReqText(t) };
+    if (t.item) offer.item = t.item;
+    if (t.kill) offer.kill = t.kill;
+    if (t.event) offer.event = t.event;
+    if (t.depth) offer.depth = need;
+    return offer;
+}
+
+function generateQuestOffers() {
+    const pool = QUEST_TEMPLATES.filter(questAvailable);
+    const chosen = [];
+    // Offer one from each broad category when possible so the board always has variety
+    for (const group of ['gather', 'combat', 'skill', 'depth']) {
+        const options = pool.filter(t => t.group === group && !chosen.includes(t));
+        if (options.length) chosen.push(options[Math.floor(Math.random() * options.length)]);
+        if (chosen.length === 3) break;
+    }
+    const rest = pool.filter(t => !chosen.includes(t));
+    while (chosen.length < 3 && rest.length)
+        chosen.push(rest.splice(Math.floor(Math.random() * rest.length), 1)[0]);
+    return chosen.map(makeQuestOffer);
+}
+
 function questProgress(q) {
+    if (!q) return 0;
     if (q.item) {
         const i = inventory.findIndex(x => x && x.name === q.item);
         return i === -1 ? 0 : inventory[i].count;
@@ -2421,14 +2513,14 @@ function questProgress(q) {
 function recordQuestEvent(name, amount = 1) {
     if (!quest.events) quest.events = {};
     quest.events[name] = (quest.events[name] || 0) + amount;
-    const q = questAt(quest.number);
-    if (quest.active && q.event === name && quest.events[name] < q.need)
+    const q = quest.active && quest.current;
+    if (q && q.event === name && quest.events[name] < q.need)
         showMessage(`Quest: ${quest.events[name]}/${q.need} ${name === 'bank' ? 'coins deposited' : name}`);
 }
 function recordDungeonDepth(level) {
     if (level > (quest.deepest || 0)) quest.deepest = level;
-    const q = questAt(quest.number);
-    if (quest.active && q.depth && quest.deepest < q.need)
+    const q = quest.active && quest.current;
+    if (q && q.depth && quest.deepest < q.need)
         showMessage(`Quest: reached dungeon Level ${quest.deepest}/${q.need}`);
 }
 
@@ -2454,8 +2546,8 @@ function onKill(monster) {
     } else if (monster.hard) {
         showMessage(`+${dropCount} ${dropName} from the skeleton`);
     }
-    const q = questAt(quest.number);
-    if (quest.active && q.kill === monster.kind && quest.kills < q.need) {
+    const q = quest.active && quest.current;
+    if (q && q.kill === monster.kind && quest.kills < q.need) {
         quest.kills++;
         showMessage(`Quest: ${quest.kills}/${q.need} ${monster.kind}`);
     }
@@ -2513,29 +2605,56 @@ function drawMonster(s, x, y) {
     ctx.fillText(s.boss ? 'Skeleton King' : s.kind, x - (s.boss ? 36 : 22), y - (s.boss ? 172 : 80));
 }
 
+function claimQuest(q) {
+    if (q.item) {
+        const i = inventory.findIndex(x => x && x.name === q.item);
+        if (i !== -1) {
+            inventory[i].count -= q.need;
+            if (inventory[i].count <= 0) inventory[i] = null;
+        }
+    }
+    coins += q.reward;
+    quest.completed = (quest.completed || 0) + 1;
+    quest.active = false;
+    quest.current = null;
+    quest.kills = 0;
+    quest.events = {};
+    quest.offers = generateQuestOffers();
+    showMessage(`Quest complete! +${q.reward} coins`);
+    openQuest();
+}
+
 function openQuest() {
-    const q = questAt(quest.number);
-    if (!q) return openMenu('Elder: you have finished every quest!', []);
-    if (!quest.active) {
-        return openMenu(`Elder: ${q.text} (reward ${q.reward} coins)`, [['Accept quest', () => {
+    if (!Array.isArray(quest.offers) || quest.offers.length !== 3) quest.offers = generateQuestOffers();
+    const q = quest.active && quest.current;
+    if (q) {
+        const have = questProgress(q);
+        const options = [];
+        if (have >= q.need) options.push([`Claim reward (+${q.reward} coins)`, () => claimQuest(q)]);
+        options.push(['Abandon this quest', () => {
+            quest.active = false;
+            quest.current = null;
+            quest.kills = 0;
+            quest.events = {};
+            showMessage('Quest abandoned. Pick another from the board.');
+            openQuest();
+        }]);
+        options.push(['Post different quests', () => { quest.offers = generateQuestOffers(); openQuest(); }]);
+        return openMenu(`Elder: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, options);
+    }
+    const options = quest.offers.map(offer => [
+        `Accept: ${offer.text} (+${offer.reward} coins${offer.reqText ? ' · ' + offer.reqText : ''})`,
+        () => {
             quest.active = true;
+            quest.current = offer;
             quest.kills = 0;
             quest.events = {};
             closeMenu();
-        }]]);
-    }
-    const i = inventory.findIndex(x => x && x.name === q.item);
-    const have = questProgress(q);
-    openMenu(`Elder: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, have < q.need ? [] : [['Claim reward', () => {
-        if (q.item && i !== -1) {
-            inventory[i].count -= q.need;
-            if (!inventory[i].count) inventory[i] = null;
+            showMessage(`Quest accepted: ${offer.text}`);
         }
-        coins += q.reward;
-        quest = { number: quest.number + 1, active: false, kills: 0, deepest: quest.deepest || 0, events: {}, list: 4 };
-        showMessage(`Quest complete! +${q.reward} coins`);
-        openQuest();
-    }]]);
+    ]);
+    options.push(['Post different quests', () => { quest.offers = generateQuestOffers(); openQuest(); }]);
+    openMenu(`Elder: pick 1 of 3 quests (Lv ${playerLevel()} · tougher quests unlock with level & stats)`, options);
 }
 
 // ---------- Slime animations (64x64 frames; sheet rows: down, up, left, right) ----------
@@ -3442,9 +3561,9 @@ function addSkillButtons() {
 
 // ---------- Current quest, shown at the top left ----------
 function drawQuestTracker() {
-    const q = questAt(quest.number);
-    let title = 'Next Quest', text = q ? q.text : 'Visit the Village Elder in town.', status = 'Talk to the Village Elder to accept';
-    if (quest.active) {
+    const q = quest.active && quest.current;
+    let title = 'Quest Board', text = '3 quests posted — choose one from the Village Elder', status = 'Talk to the Elder in town';
+    if (q) {
         const have = questProgress(q);
         title = 'Quest';
         text = q.text;
