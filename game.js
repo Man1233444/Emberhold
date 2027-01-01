@@ -30,6 +30,7 @@ let playerY = 12000;
 let targetX = 12000;
 let targetY = 12000;
 let moveSpeed = 3.5;
+let overworldObstacleGrid = new Map();   // spatial grid of village buildings and tree trunks for pathfinding
 let currentDirection = 0;
 let currentFrame = 0;
 let animationTimer = 0;
@@ -697,6 +698,8 @@ if (!ctx) {
     const activeTrees = getActiveTrees();
     const activeRocks = getActiveRocks();
     let activeSlimes = getActiveSlimes();
+    if (!builtCave && !builtDungeon) buildOverworldObstacleGrid(activeTrees);
+    else overworldObstacleGrid = new Map();
 
     let cameraX = playerX - GAME_VIEW_WIDTH / 2;
     let cameraY = playerY - GAME_VIEW_HEIGHT / 2;
@@ -762,6 +765,7 @@ if (!ctx) {
     for (let i = 0; i < activeTrees.length; i++) {
         if (activeTrees[i].isChopped && --activeTrees[i].respawnTimer <= 0) {
             activeTrees[i].isChopped = false;
+            if (typeof route !== 'undefined') route.key = '';   // obstacle changed: recompute paths
             broadcastNodePatch(activeTrees[i].id, { isChopped: false, respawnTimer: 0 });
         }
     }
@@ -776,15 +780,17 @@ const aim = navAim();
         let canMove = true;
         if (isWater(nextX, nextY) && !isWater(playerX, playerY)) canMove = false;
 
+        // Only block steps toward a trunk, so you can always walk out of one.
+        let blockedByTree = false;
         for (let i = 0; i < activeTrees.length; i++) {
             let t = activeTrees[i];
             if (!t.isChopped) {
                 let trunk = getTrunkPosition(t);
                 let nextDist = Math.hypot(nextX - trunk.x, nextY - trunk.y);
-                // Only block steps toward the trunk, so you can always walk out
-                if (nextDist <= treeTemplate.trunkRadius && nextDist < Math.hypot(playerX - trunk.x, playerY - trunk.y)) { 
-                    canMove = false; 
-                    break; 
+                if (nextDist <= treeTemplate.trunkRadius && nextDist < Math.hypot(playerX - trunk.x, playerY - trunk.y)) {
+                    canMove = false;
+                    blockedByTree = true;
+                    break;
                 }
             }
         }
@@ -801,16 +807,13 @@ const aim = navAim();
             }
         }
 
-        if (false) {
-            canMove = false;
-        }
-
-        // Slide along a station's edge instead of getting stuck when walking around it.
-        if (blockedByStation && !isWater(nextX, nextY)) {
+        // Slide along a tree trunk or building edge instead of stopping dead when brushing an obstacle.
+        if ((blockedByStation || blockedByTree) && !isWater(nextX, nextY)) {
             const slides = [];
             for (const [sx, sy] of [[nextX, playerY], [playerX, nextY]]) {
                 if (isWater(sx, sy) && !isWater(playerX, playerY)) continue;
                 if (stationBlockedAt(sx, sy, playerX, playerY)) continue;
+                if (treeBlockedAt(sx, sy, playerX, playerY, activeTrees)) continue;
                 slides.push([sx, sy]);
             }
             if (slides.length) {
@@ -853,6 +856,7 @@ const aim = navAim();
                 wearTool();
                 targetTree.isChopped = true; 
                 targetTree.respawnTimer = 400;
+                if (typeof route !== 'undefined') route.key = '';   // obstacle changed: recompute paths
                 broadcastNodePatch(targetTree.id, { isChopped: true, respawnTimer: 400 });
             gainXp('woodcutting', 25);
             if (Math.random() < levelOf('woodcutting') * 0.02) addItemToInventory('Logs', 1); // bonus log
@@ -1508,16 +1512,17 @@ function loadProgress() {
         if (data.quest) {
             const old = data.quest;
             quest = {
-                list: 5,
+                list: 6,
                 completed: old.completed !== undefined ? old.completed : (old.number || 0),
-                active: false, current: null, offers: [],
+                active: false, current: null, offers: [], dungeonOffers: [],
                 kills: old.kills || 0, deepest: old.deepest || 0, events: old.events || {}
             };
-            if ((old.list || 3) < 5) {
-                // Carry veterans over to the selectable quest board: keep completed count,
+            if ((old.list || 3) < 6) {
+                // Carry veterans over to the selectable quest boards: keep completed count,
                 // dungeon depth, items and whatever quest they were working on.
                 quest.offers = generateQuestOffers();
-                if (old.active) quest.current = legacyQuestOffer(old.number || 0);
+                quest.dungeonOffers = generateQuestOffers(true);
+                if ((old.list || 3) < 5 && old.active) quest.current = legacyQuestOffer(old.number || 0);
                 quest.active = !!quest.current;
                 if (!quest.current || !quest.current.kill) quest.kills = 0;
                 if (!quest.current || !quest.current.event) quest.events = {};
@@ -1525,9 +1530,12 @@ function loadProgress() {
                 quest.active = !!old.active && !!old.current;
                 quest.current = old.current || null;
                 quest.offers = Array.isArray(old.offers) && old.offers.length === 3 ? old.offers : generateQuestOffers();
+                quest.dungeonOffers = Array.isArray(old.dungeonOffers) && old.dungeonOffers.length
+                    ? old.dungeonOffers : generateQuestOffers(true);
             }
         } else {
             quest.offers = generateQuestOffers();
+            quest.dungeonOffers = generateQuestOffers(true);
         }
         playerEnding = data.ending || null;
         savedInventory = data.savedInventory || null;
@@ -1635,7 +1643,7 @@ targetSlime = getActiveSlimes().find(s => s.hp > 0 && Math.hypot(x - s.x, y - (s
     }
     targetTree = getActiveTrees().find(t => !t.isChopped && Math.hypot(x - getTrunkPosition(t).x, y - getTrunkPosition(t).y) <= 40) || null;
     targetX = targetTree ? getTrunkPosition(targetTree).x : x;
-    targetY = targetTree ? getTrunkPosition(targetTree).y + 30 : y;
+    targetY = targetTree ? getTrunkPosition(targetTree).y + 36 : y;
 }
 
 // Runs every frame: keeps attacking or mining until you click somewhere else
@@ -2055,6 +2063,42 @@ function stationBlockedAt(px, py, fromX, fromY) {
     return false;
 }
 
+function treeBlockedAt(px, py, fromX, fromY, trees) {
+    for (const t of trees) {
+        if (t.isChopped) continue;
+        const trunk = getTrunkPosition(t);
+        const nextDist = Math.hypot(px - trunk.x, py - trunk.y);
+        if (nextDist <= treeTemplate.trunkRadius && nextDist < Math.hypot(fromX - trunk.x, fromY - trunk.y)) return true;
+    }
+    return false;
+}
+
+// Bucket village buildings and tree trunks into 128px cells so the pathfinder can
+// quickly test whether a line of walking crosses a solid object.
+function buildOverworldObstacleGrid(trees) {
+    const grid = new Map();
+    const add = (o, pad) => {
+        const rx = (o.halfW !== undefined ? o.halfW : o.r) + pad;
+        const top = o.r !== undefined ? o.y - o.r : o.top;
+        const bottom = o.r !== undefined ? o.y + o.r : o.bottom;
+        for (let gx = Math.floor((o.x - rx) / 128); gx <= Math.floor((o.x + rx) / 128); gx++)
+            for (let gy = Math.floor((top - pad) / 128); gy <= Math.floor((bottom + pad) / 128); gy++) {
+                const key = `${gx},${gy}`;
+                if (!grid.has(key)) grid.set(key, []);
+                grid.get(key).push(o);
+            }
+    };
+    for (const st of STATIONS) {
+        const s = getStationSolid(st);
+        if (s) add({ x: s.x, top: s.top, bottom: s.bottom, halfW: s.halfW }, 24);
+    }
+    for (const t of trees) if (!t.isChopped) {
+        const trunk = getTrunkPosition(t);
+        add({ x: trunk.x, y: trunk.y, r: treeTemplate.trunkRadius }, 24);
+    }
+    overworldObstacleGrid = grid;
+}
+
 function drawStation(st, cameraX, cameraY) {
     const x = st.x - cameraX, y = st.y - cameraY;
     if (typeof drawBuilding === 'function' && drawBuilding(ctx, st, x, y)) return;
@@ -2318,7 +2362,11 @@ return;
                 withdrawBankItem(n, qty);
                 openStation('bank');
             })]);
-        openMenu(`Bank: ${bankCoins} coins stored · You carry ${coins}`, [...coinOptions, ...deposit, ...withdraw]).dataset.live = '1';
+        const boardOption = builtDungeon ? [[
+            `Hard dungeon quests (${questBoardOffers(true).length} posted)`, () => openQuest(true)
+        ]] : [];
+        openMenu(`Bank: ${bankCoins} coins stored · You carry ${coins}`,
+            [...boardOption, ...coinOptions, ...deposit, ...withdraw]).dataset.live = '1';
     } else if (type === 'shop') {
         const sell = items.map(({ item, i }) => {
             const price = itemSellPrice(item);
@@ -2379,8 +2427,9 @@ const ARMOR = [
     { slot: 'body', name: 'Chestplate', ore: 6, share: 2 },
     { slot: 'legs', name: 'Leggings', ore: 4, share: 1.5 }
 ];
-// Quest board: the Elder posts 3 quests appropriate to your level and attributes; pick one.
-// Tough goals (Orcs, Skeletons, Skeleton King / Level 5) only appear once you're strong enough.
+// Quest boards: the Village Elder posts starter and field quests; dungeon Banks post the
+// hard dungeon quests (Skeletons, Mithril, Skeleton King / depth). Boards show up to 3
+// quests unlocked by your level, attributes and dungeon depth, and you pick one.
 const QUEST_TEMPLATES = [
     // Guided starter quests: teach each system one at a time
     { id: 't_logs', group: 'gather', tutorial: true, minLevel: 1, item: 'Logs', base: 5, pay: 20,
@@ -2399,8 +2448,9 @@ const QUEST_TEMPLATES = [
       text: n => `Defeat ${n} Slimes around town (click a slime to attack)` },
     { id: 't_shop', group: 'skill', tutorial: true, minLevel: 1, event: 'shop', base: 1, fixed: true, pay: 40,
       text: () => 'Buy something at the Shop (bread, potions or a Save Stone)' },
-    { id: 't_dbank', group: 'skill', tutorial: true, minLevel: 4, event: 'dungeonBank', base: 1, fixed: true, pay: 150,
-      text: () => 'Enter a dungeon building and use its Bank (sets your respawn)' },
+    { id: 't_dbank', group: 'skill', tutorial: true, dungeon: true, minLevel: 1,
+      event: 'dungeonBank', base: 1, fixed: true, pay: 150,
+      text: () => 'Use a Bank inside a dungeon (sets your respawn)' },
 
     // Open-ended quests, unlocked by player level and attributes
     { id: 'logs', group: 'gather', minLevel: 1, item: 'Logs', base: 10, max: 30, pay: 35,
@@ -2417,28 +2467,35 @@ const QUEST_TEMPLATES = [
       text: () => 'Craft a piece of gear at the Forge' },
     { id: 'slimes', group: 'combat', minLevel: 1, kill: 'Slime', base: 6, max: 20, pay: 35,
       text: n => `Defeat ${n} Slimes around town` },
-    { id: 'dbank', group: 'skill', minLevel: 4, event: 'dungeonBank', base: 1, fixed: true, pay: 120,
+    { id: 'dbank', group: 'skill', dungeon: true, minLevel: 1,
+      event: 'dungeonBank', base: 1, fixed: true, pay: 120,
       text: () => 'Use a Bank inside a dungeon to set a checkpoint' },
     { id: 'iron', group: 'gather', minLevel: 5, item: 'Iron Ore', base: 4, max: 18, pay: 110,
       text: n => `Bring me ${n} Iron Ore (mine in the Iron Keeps further out)` },
     { id: 'orcs', group: 'combat', minLevel: 7, minStat: { vitality: 12, strength: 12 },
       kill: 'Orc', base: 4, max: 14, pay: 140,
       text: n => `Defeat ${n} Orcs, far out in the wilds` },
-    { id: 'skeletons', group: 'combat', minLevel: 10, minStat: { vitality: 14, strength: 14 },
-      kill: 'Skeleton', base: 4, max: 16, pay: 220,
+    // Hard quests live in the dungeon, where the danger is
+    { id: 'd_skel_hunt', group: 'combat', dungeon: true, minLevel: 6,
+      minStat: { vitality: 12, strength: 12 }, kill: 'Skeleton', base: 3, max: 10, pay: 130,
       text: n => `Defeat ${n} Skeletons in a dungeon` },
-    { id: 'mithril', group: 'gather', minLevel: 12, minStat: { vitality: 14 },
-      item: 'Mithril Ore', base: 3, max: 12, pay: 240,
+    { id: 'skeletons', group: 'combat', dungeon: true, minLevel: 10,
+      minStat: { vitality: 14, strength: 14 }, kill: 'Skeleton', base: 6, max: 16, pay: 220,
+      text: n => `Defeat ${n} Skeletons in a dungeon` },
+    { id: 'mithril', group: 'gather', dungeon: true, minLevel: 12,
+      minStat: { vitality: 14 }, item: 'Mithril Ore', base: 3, max: 12, pay: 240,
       text: n => `Bring me ${n} Mithril Ore (skeletons drop it in deeper levels)` },
-    { id: 'depth3', group: 'depth', minLevel: 9, minStat: { vitality: 13 }, depth: 3, fixed: true, pay: 200,
-      text: n => `Descend to Level ${n} of any dungeon` },
-    { id: 'depth5', group: 'depth', minLevel: 18, minStat: { vitality: 18, strength: 18 },
-      depth: 5, fixed: true, pay: 420,
+    { id: 'depth3', group: 'depth', dungeon: true, minLevel: 9, minStat: { vitality: 13 },
+      depth: 3, fixed: true, pay: 200, text: n => `Descend to Level ${n} of any dungeon` },
+    { id: 'depth5', group: 'depth', dungeon: true, minLevel: 18,
+      minStat: { vitality: 18, strength: 18 }, depth: 5, fixed: true, pay: 420,
       text: n => `Beat a Skeleton King and descend to Level ${n} (Cave hole in his room)` },
-    { id: 'depth10', group: 'depth', minLevel: 30, minStat: { vitality: 26, strength: 24 },
-      depth: 10, fixed: true, pay: 850, text: n => `Descend to Level ${n} of any dungeon` },
-    { id: 'depth20', group: 'depth', minLevel: 50, minStat: { vitality: 36, strength: 34 },
-      depth: 20, fixed: true, pay: 1800, text: n => `Descend to Level ${n} of any dungeon` }
+    { id: 'depth10', group: 'depth', dungeon: true, minLevel: 30,
+      minStat: { vitality: 26, strength: 24 }, depth: 10, fixed: true, pay: 850,
+      text: n => `Descend to Level ${n} of any dungeon` },
+    { id: 'depth20', group: 'depth', dungeon: true, minLevel: 50,
+      minStat: { vitality: 36, strength: 34 }, depth: 20, fixed: true, pay: 1800,
+      text: n => `Descend to Level ${n} of any dungeon` }
 ];
 const TUTORIAL_COUNT = QUEST_TEMPLATES.filter(t => t.tutorial).length;
 // Old linear quest chain, used only to carry an in-progress quest across save migration
@@ -2449,7 +2506,7 @@ const LEGACY_QUESTS = [
     ['kill', 'Orc', 5], ['item', 'Iron Ore', 5], ['kill', 'Skeleton', 8], ['depth', null, 5],
     ['item', 'Mithril Ore', 5], ['depth', null, 15]
 ];
-let quest = { list: 5, completed: 0, active: false, current: null, offers: [], kills: 0, deepest: 0, events: {} };
+let quest = { list: 6, completed: 0, active: false, current: null, offers: [], dungeonOffers: [], kills: 0, deepest: 0, events: {} };
 
 function legacyQuestOffer(number) {
     const spec = LEGACY_QUESTS[number];
@@ -2468,7 +2525,8 @@ function legacyQuestOffer(number) {
     return offer;
 }
 
-function questAvailable(t) {
+function questAvailable(t, inDungeon = false) {
+    if (!!t.dungeon !== inDungeon) return false;  // village posts field quests, dungeon banks post the hard ones
     if (playerLevel() < (t.minLevel || 1)) return false;
     for (const [stat, req] of Object.entries(t.minStat || {}))
         if ((attributes[stat] || 10) < req) return false;
@@ -2496,11 +2554,11 @@ function makeQuestOffer(t) {
     return offer;
 }
 
-function generateQuestOffers() {
-    const pool = QUEST_TEMPLATES.filter(questAvailable);
+function generateQuestOffers(inDungeon = false) {
+    const pool = QUEST_TEMPLATES.filter(t => questAvailable(t, inDungeon));
     const chosen = [];
     // Offer one from each broad category when possible so the board always has variety
-    for (const group of ['gather', 'combat', 'skill', 'depth']) {
+    for (const group of inDungeon ? ['combat', 'depth', 'skill'] : ['gather', 'combat', 'skill', 'depth']) {
         const options = pool.filter(t => t.group === group && !chosen.includes(t));
         if (options.length) chosen.push(options[Math.floor(Math.random() * options.length)]);
         if (chosen.length === 3) break;
@@ -2616,7 +2674,19 @@ function drawMonster(s, x, y) {
     ctx.fillText(s.boss ? 'Skeleton King' : s.kind, x - (s.boss ? 36 : 22), y - (s.boss ? 172 : 80));
 }
 
-function claimQuest(q) {
+function questMenu(title, options) {
+    const menu = openMenu(title, options);
+    delete menu.dataset.live;   // reading quests or the guide pauses the world
+    return menu;
+}
+
+function questBoardOffers(inDungeon) {
+    const key = inDungeon ? 'dungeonOffers' : 'offers';
+    if (!Array.isArray(quest[key]) || !quest[key].length) quest[key] = generateQuestOffers(inDungeon);
+    return quest[key];
+}
+
+function claimQuest(q, inDungeon = false) {
     if (q.item) {
         const i = inventory.findIndex(x => x && x.name === q.item);
         if (i !== -1) {
@@ -2631,29 +2701,35 @@ function claimQuest(q) {
     quest.kills = 0;
     quest.events = {};
     quest.offers = generateQuestOffers();
+    quest.dungeonOffers = generateQuestOffers(true);
     showMessage(`Quest complete! +${q.reward} coins`);
-    openQuest();
+    openQuest(inDungeon);
 }
 
-function openQuest() {
-    if (!Array.isArray(quest.offers) || quest.offers.length !== 3) quest.offers = generateQuestOffers();
+function openQuest(inDungeon = false) {
+    const offers = questBoardOffers(inDungeon);
+    const board = inDungeon ? 'Dungeon Bank' : 'Village Elder';
     const q = quest.active && quest.current;
     if (q) {
         const have = questProgress(q);
         const options = [];
-        if (have >= q.need) options.push([`Claim reward (+${q.reward} coins)`, () => claimQuest(q)]);
+        if (have >= q.need) options.push([`Claim reward (+${q.reward} coins)`, () => claimQuest(q, inDungeon)]);
         options.push(['Abandon this quest', () => {
             quest.active = false;
             quest.current = null;
             quest.kills = 0;
             quest.events = {};
             showMessage('Quest abandoned. Pick another from the board.');
-            openQuest();
+            openQuest(inDungeon);
         }]);
-        options.push(['Post different quests', () => { quest.offers = generateQuestOffers(); openQuest(); }]);
-        return openMenu(`Elder: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, options);
+        options.push(['Post different quests', () => {
+            quest[inDungeon ? 'dungeonOffers' : 'offers'] = generateQuestOffers(inDungeon);
+            openQuest(inDungeon);
+        }]);
+        options.push(['Quest Guide / How to play', openQuestGuide]);
+        return questMenu(`${board}: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, options);
     }
-    const options = quest.offers.map(offer => [
+    const options = offers.map(offer => [
         `Accept: ${offer.text} (+${offer.reward} coins${offer.reqText ? ' · ' + offer.reqText : ''})`,
         () => {
             quest.active = true;
@@ -2664,8 +2740,63 @@ function openQuest() {
             showMessage(`Quest accepted: ${offer.text}`);
         }
     ]);
-    options.push(['Post different quests', () => { quest.offers = generateQuestOffers(); openQuest(); }]);
-    openMenu(`Elder: pick 1 of 3 quests (Lv ${playerLevel()} · tougher quests unlock with level & stats)`, options);
+    options.push(['Post different quests', () => {
+        quest[inDungeon ? 'dungeonOffers' : 'offers'] = generateQuestOffers(inDungeon);
+        openQuest(inDungeon);
+    }]);
+    options.push(['Quest Guide / How to play', openQuestGuide]);
+    questMenu(`${board}: pick 1 of ${offers.length} quest${offers.length === 1 ? '' : 's'} ` +
+        `(Lv ${playerLevel()} · harder quests unlock with level & stats)`, options);
+}
+
+// Persistent how-to-play handbook: everything a new or returning player needs in one place.
+function openQuestGuide() {
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.id = 'townMenu';
+    menu.style.cssText = 'position:absolute;left:180px;top:60px;width:400px;max-height:500px;overflow:auto;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:12px;z-index:9999;font-size:12px;line-height:1.45;';
+    menu.innerHTML =
+        `<h3 style="color:#e89a3c;margin:0 0 4px;font-size:15px;">Emberhold Quest Guide</h3>` +
+        `<div style="color:#9d896c;border-bottom:1px solid #6a4e28;padding-bottom:6px;margin-bottom:8px;">` +
+        `Lv ${playerLevel()} · ${quest.completed || 0} quests done · deepest dungeon L${quest.deepest || 0}</div>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">First quest:</b> Go to the Village Elder ` +
+        `(purple tent just south of the town square) and pick 1 of 3 quests. Bring back what it asks for, ` +
+        `then claim your coins. New quests are posted whenever you finish or reroll the board.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Two quest boards:</b> The Village Elder posts starter ` +
+        `and field quests. The Bank inside a dungeon posts the <b>hard dungeon quests</b> (Skeletons, Mithril Ore, ` +
+        `Skeleton King / depth) — they unlock with your level, attributes and dungeon depth. You can abandon a ` +
+        `quest or ask for different ones at any time.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Gathering:</b> Click trees in the woods for Logs. ` +
+        `Click ore rocks in the Copper Halls near town (Copper Ore), the Iron Keeps further out (Iron Ore), ` +
+        `and deeper dungeons (Mithril Ore). Click the water along the coast to catch Raw Fish.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Cooking &amp; food:</b> At the Chef's House, cook ` +
+        `Raw Fish — it finishes over time and gets faster as your Cooking level rises. Eat Cooked Fish or Bread ` +
+        `to restore HP.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Forge &amp; gear:</b> At the Forge, draw and classify ` +
+        `your own weapon or armor. Paint a weapon with 3+ Mithril Ore (or craft a Wand) to cast ranged magic balls ` +
+        `using MP. Weapons wear down with use; armor only wears when an enemy hits you. A Repair Kit fixes both.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Bank &amp; safety:</b> The town Bank stores items ` +
+        `and coins. Buy a Save Stone at the Shop to protect your whole inventory if you die. Dungeon Banks also ` +
+        `store your gear and set your respawn checkpoint inside the dungeon.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Shop &amp; leveling:</b> The Shop sells Bread, ` +
+        `potions and Save Stones, and buys your loot. Use the <b>Level Up</b> button to spend coins on attributes ` +
+        `(Vitality, Endurance, Strength, Dexterity, Intelligence, Faith); <b>Perks</b> unlocks skill-tree bonuses.</p>` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Dungeons (hard content):</b> Enter the dungeon ` +
+        `buildings out in the wilds. Fight through the maze and beat its Skeleton King to unlock the Cave hole ` +
+        `in the boss room, then click it to descend. There are 500 levels; deeper floors hit harder and drop ` +
+        `richer loot. Hard quests are waiting on the Bank inside the dungeon.</p>`;
+    const btn = (label, action) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.style.cssText = 'display:block;width:100%;margin:6px 0 0;text-align:left;font-size:11px;';
+        b.onclick = action;
+        menu.appendChild(b);
+    };
+    btn('Back to quests', () => openQuest(!!builtDungeon));
+    btn('Close', closeMenu);
+    document.getElementById('gameScreen').appendChild(menu);
 }
 
 // ---------- Slime animations (64x64 frames; sheet rows: down, up, left, right) ----------
@@ -3569,13 +3700,21 @@ function addSkillButtons() {
     button('Level Up', 120, openLevelUp);
     homeButton = button('Home', 232, goHome);
     button('Perks', 324, openSkillTree);
+    button('Guide', 416, openQuestGuide);
     applyPerks();
 }
 
 // ---------- Current quest, shown at the top left ----------
 function drawQuestTracker() {
     const q = quest.active && quest.current;
-    let title = 'Quest Board', text = '3 quests posted — choose one from the Village Elder', status = 'Talk to the Elder in town';
+    let title = 'Quest Board', text = 'Quests posted at the Village Elder and dungeon Banks', status = 'Talk to the Elder to choose one';
+    if (!q && !(quest.completed || 0)) {
+        const dx = 12000 - playerX, dy = 12250 - playerY;
+        const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'E' : 'W') : (dy > 0 ? 'S' : 'N');
+        title = 'First Quest';
+        text = 'Go to the Village Elder in town and pick a quest';
+        status = `Elder ${Math.round(Math.hypot(dx, dy))}px ${dir} · purple tent south of the square`;
+    }
     if (q) {
         const have = questProgress(q);
         title = 'Quest';
@@ -3734,7 +3873,7 @@ function spawnGrove() {
         const angle = seededRandom(i * 7 + 3) * Math.PI * 2, distance = 420 + seededRandom(i * 11 + 5) * 1050;
         const x = 12000 + Math.cos(angle) * distance, y = 12000 + Math.sin(angle) * distance;
         // leave room between trunks so you can always walk through
-        if (groveTrees.some(t => Math.hypot(t.x - x, t.y - y) < 75)) continue;
+        if (groveTrees.some(t => Math.hypot(t.x - x, t.y - y) < 115)) continue;
         groveTrees.push({ id: `t:grove,${i}`, x, y, isChopped: false, respawnTimer: 0 });
     }
     return groveTrees;

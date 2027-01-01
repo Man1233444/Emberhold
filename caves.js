@@ -123,7 +123,19 @@ function drawCaveDoors(cameraX, cameraY) {
 const STEP = 32;
 let route = { key: '', points: [] };
 
-const blocked = (x, y) => ['void', 'water', 'lava'].includes(getTerrainTypeFromBlueprint(x, y));
+const blocked = (x, y) => {
+    if (['void', 'water', 'lava'].includes(getTerrainTypeFromBlueprint(x, y))) return true;
+    // In the village/woods, route around solid buildings and tree trunks too.
+    if (!builtCave && !builtDungeon && typeof overworldObstacleGrid !== 'undefined') {
+        const cell = overworldObstacleGrid.get(`${Math.floor(x / 128)},${Math.floor(y / 128)}`);
+        if (cell) for (const o of cell) {
+            if (o.r !== undefined) {
+                if (Math.hypot(x - o.x, y - o.y) < o.r + 8) return true;
+            } else if (y >= o.top - 6 && y <= o.bottom + 6 && Math.abs(x - o.x) < o.halfW + 8) return true;
+        }
+    }
+    return false;
+};
 // Room to pass: keeps routes a little way off walls and lava
 const roomy = (x, y) => !blocked(x, y) && !blocked(x - 12, y) && !blocked(x + 12, y) && !blocked(x, y - 7) && !blocked(x, y + 7);
 
@@ -163,10 +175,10 @@ function findRoute(sx, sy, gx, gy) {
     return points;
 }
 
-// Where to step next: straight at the target, or along the route when a wall or lava is in the way
+// Where to step next: straight at the target, or along the route around walls, buildings and trees
 function navAim() {
     const goal = { x: targetX, y: targetY };
-    if (!(builtCave || builtDungeon) || clearLine(playerX, playerY, targetX, targetY)) return goal;
+    if (clearLine(playerX, playerY, targetX, targetY)) return goal;
     const key = `${Math.round(targetX / 64)},${Math.round(targetY / 64)}`;
     if (route.key !== key) route = { key, points: findRoute(playerX, playerY, targetX, targetY), next: 0 };
     const p = route.points;
