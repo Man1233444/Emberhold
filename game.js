@@ -1334,7 +1334,7 @@ hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2)
             const raw = slime.damage || MONSTERS[slime.kind].damage;
 window.gameStats[0].current -= Math.max(1, raw - Math.floor((armorDefence() + levelOf('defence')) / 4)
     - Math.floor((attributes.faith - 10) / 2) - (perks.thickskin ? 2 : 0));
-wearArmor(1);
+wearArmor();
 gainXp('defence', 5);
             if (window.gameStats[0].current <= 0) die('You were defeated!');
         }
@@ -3039,17 +3039,12 @@ const maxDurability = (weapon) => weapon.maxDurability || MATERIAL_DURABILITY[
     ['Copper', 'Iron', 'Mithril'].map(m => `${m} Ore`).find(m => weapon.name.startsWith(m.split(' ')[0])) || 'Logs'];
 const durabilityOf = (weapon) => Math.min(maxDurability(weapon), weapon.durability ?? Infinity);
 
-// Armor wears down at 1/5 the rate of your weapon (one point per 5 actions or hits taken).
-const ARMOR_WEAR_EVERY = 5;
-let armorWearCounter = 0;
+// Armor only weakens when you are attacked, never from chopping, mining, fishing or crafting.
 const armorMaxDurability = (piece) => piece.maxDurability ||
     maxDurability({ name: piece.name });
 const armorDurabilityOf = (piece) => Math.min(armorMaxDurability(piece), piece.durability ?? Infinity);
 
-function wearArmor(uses) {
-    armorWearCounter += uses || 1;
-    if (armorWearCounter < ARMOR_WEAR_EVERY) return;
-    armorWearCounter -= ARMOR_WEAR_EVERY;
+function wearArmor() {
     for (const slot of ['head', 'body', 'legs']) {
         const piece = equipment[slot];
         if (!piece) continue;
@@ -3076,7 +3071,6 @@ function wearTool(alreadyPaid) {
     // attacks already paid their own SP or MP
     if (!alreadyPaid) window.gameStats[1].current -= SP_PER_WORK;
     if (perks.careful && Math.random() < 0.5) return;
-    wearArmor(1);
     if (weapon) {
         weapon.durability = durabilityOf(weapon) - 1;
         if (weapon.durability <= 0) {
@@ -3456,7 +3450,6 @@ const USABLES = {
             }
         }
         if (!repaired) return false;
-        armorWearCounter = 0;
     } },
     'Strength Potion': { price: 30, about: '+10 damage for 1 minute', use() { boosts.strength = Date.now() + 60000; } },
     'Speed Potion':    { price: 20, about: 'move 25% faster for 1 minute', use() { boosts.speed = Date.now() + 60000; } },
