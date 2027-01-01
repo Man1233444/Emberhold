@@ -365,9 +365,18 @@ function applySharedMobState(s, st) {
             if (wasAlive) s.deadAt = Date.now();
             else if (!s.deadAt) s.deadAt = 1;
             s.respawnTimer = 0;
+            // The server can land the finishing blow before our local HP catches up.
+            // Credit our own kill so quest progress, drops and coins aren't lost to lag.
+            if (st.hit && s.lastHitByMe && Date.now() - s.lastHitAt < 3000 && !s.rewarded) {
+                s.rewarded = true;
+                s.lastHitByMe = false;
+                onKill(s);
+                if (targetSlime === s) targetSlime = null;
+            }
         } else if (!wasAlive) {
             s.deadAt = 0;
             s.rewarded = false;
+            s.lastHitByMe = false;
             s.lastX = undefined;
             if (Number.isFinite(st.x) && Number.isFinite(st.y)) { s.x = st.x; s.y = st.y; }
             s.targetWorldX = s.targetWorldY = undefined;
@@ -1311,6 +1320,8 @@ hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2)
                 slime.y = slime.home.y;
                 slime.hp = slime.maxHp;
                 slime.deadAt = 0;
+                slime.rewarded = false;   // every respawn is a fresh kill for quests and loot
+                slime.lastHitByMe = false;
                 slime.lastX = undefined;
                 slime.respawnTimer = 0;
             }
@@ -2831,6 +2842,8 @@ const bolts = [];   // magic projectiles are drawn procedurally in drawBolts()
 function hitMonster(s, damage, skill) {
     s.hp -= damage;
     s.hurtAt = Date.now();
+    s.lastHitByMe = true;
+    s.lastHitAt = Date.now();
     splat = { slime: s, damage, until: Date.now() + 500 };
     gainXp(skill, 10);
     if (s.hp <= 0) {
