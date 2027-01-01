@@ -747,6 +747,7 @@ function finishForgedItem(drawn, kind) {
 
     showScreen('gameScreen');
     gainXp('smithing', result.xp);
+    if (typeof recordQuestEvent === 'function') recordQuestEvent('craft');
     showMessage(`${spec.name} made from ${result.summary}! ${spec.stat === 'power' ? `Damage ${spec.value} + ${item.magic ? 'Magic' : 'Attack'} level` : `Defence ${spec.value}`}`);
 }
 

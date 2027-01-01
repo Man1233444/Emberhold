@@ -1494,7 +1494,16 @@ function loadProgress() {
         }
         bank = data.bank || [];
         bankCoins = data.bankCoins || 0;
-        if (data.quest && data.quest.list === 3) quest = data.quest;   // old quest lists start over
+        if (data.quest) {
+            quest = data.quest;
+            quest.events = quest.events || {};
+            if ((quest.list || 3) < 4) {
+                // Keep completed quests done: shift existing players past the new tutorial quests
+                // to the matching quest (or endless task) they were already on.
+                quest.number = (quest.number || 0) + TUTORIAL_COUNT;
+                quest.list = 4;
+            }
+        }
         playerEnding = data.ending || null;
         savedInventory = data.savedInventory || null;
         checkpoint = data.checkpoint || null;
@@ -2084,6 +2093,7 @@ function updateCooking() {
         return showMessage('Cooking stopped: inventory is full.');
     }
     gainXp('cooking', 20);
+    recordQuestEvent('cook');
     cookJob.remaining--;
     if (cookJob.remaining <= 0 || !inventory.some(x => x && x.name === 'Raw Fish')) {
         cookJob = null;
@@ -2212,6 +2222,7 @@ function depositBankItem(i, qty) {
     else bank.push(qty === have ? item : Object.assign({}, item, { count: qty }));
     if (qty === have) inventory[i] = null;
     else item.count = have - qty;
+    recordQuestEvent('bank', qty);
     saveProgress();
 }
 
@@ -2261,6 +2272,7 @@ return;
             ...(coins > 0 ? [[`Deposit coins (carrying ${coins})`, () => openAmountPicker('Deposit coins', coins, qty => {
                 coins -= qty;
                 bankCoins += qty;
+                recordQuestEvent('bank', qty);
                 saveProgress();
                 openStation('bank');
             })]] : []),
@@ -2293,6 +2305,7 @@ return;
                 if (coins < 10) return showMessage('Not enough coins');
                 if (!addItemToInventory('Bread', 1)) return showMessage('Your inventory is full');
                 coins -= 10;
+                recordQuestEvent('shop');
                 openStation('shop');
             }],
             [`Buy Save Stone: saves all your inventory while in your inventory (${USABLES['Save Stone'].price} coins)`, () => {
@@ -2300,6 +2313,7 @@ return;
                 if (coins < price) return showMessage('Not enough coins');
                 if (!addItemToInventory('Save Stone', 1)) return showMessage('Your inventory is full');
                 coins -= price;
+                recordQuestEvent('shop');
                 updateSavedInventory();
                 openStation('shop');
             }],
@@ -2340,7 +2354,20 @@ const ARMOR = [
     { slot: 'body', name: 'Chestplate', ore: 6, share: 2 },
     { slot: 'legs', name: 'Leggings', ore: 4, share: 1.5 }
 ];
+// The first quests teach the basics in order. Each one introduces a different system.
+const TUTORIAL_QUESTS = [
+    { text: 'Chop a tree and bring me 5 Logs (click trees in the woods)', item: 'Logs', need: 5, reward: 20 },
+    { text: 'Mine 3 Copper Ore in the Copper Halls near town (click ore rocks)', item: 'Copper Ore', need: 3, reward: 35 },
+    { text: 'Catch 3 Raw Fish at the coast (click the water)', item: 'Raw Fish', need: 3, reward: 45 },
+    { text: "Cook 2 fish at the Chef's House and bring me 2 Cooked Fish", item: 'Cooked Fish', need: 2, reward: 60 },
+    { text: 'Craft your own weapon at the Forge (draw and classify it)', event: 'craft', need: 1, reward: 80 },
+    { text: 'Deposit 20 coins in the Bank (your coins are safe there)', event: 'bank', need: 20, reward: 60 },
+    { text: 'Defeat 5 Slimes around town (click a slime to attack)', kill: 'Slime', need: 5, reward: 25 },
+    { text: 'Buy something at the Shop (bread, potions or a Save Stone)', event: 'shop', need: 1, reward: 40 },
+    { text: 'Enter a dungeon building and use its Bank (sets your respawn)', event: 'dungeonBank', need: 1, reward: 150 }
+];
 const QUESTS = [
+    ...TUTORIAL_QUESTS,
     { text: 'Defeat 5 Slimes around town', kill: 'Slime', need: 5, reward: 25 },
     { text: 'Bring me 10 Logs', item: 'Logs', need: 10, reward: 30 },
     { text: 'Bring me 5 Copper Ore (mine in the Copper Halls near town)', item: 'Copper Ore', need: 5, reward: 60 },
@@ -2352,25 +2379,34 @@ const QUESTS = [
     { text: 'Bring me 5 Mithril Ore (skeletons drop it in deeper levels)', item: 'Mithril Ore', need: 5, reward: 350 },
     { text: 'Descend to Level 15 of any dungeon', depth: 15, need: 15, reward: 520 }
 ];
-let quest = { number: 0, active: false, kills: 0, deepest: 0, list: 3 };
+const TUTORIAL_COUNT = TUTORIAL_QUESTS.length;
+let quest = { number: 0, active: false, kills: 0, deepest: 0, events: {}, list: 4 };
 
-// After the story, the Elder hands out tasks forever, each round a bit bigger
+// After the guided quests, the Elder hands out tasks forever, each round a bit bigger
 const TASKS = [
     ['kill', 'Slime', 8, 20], ['item', 'Logs', 15, 25], ['item', 'Copper Ore', 8, 45], ['kill', 'Orc', 6, 70],
     ['item', 'Cooked Fish', 5, 50], ['item', 'Iron Ore', 8, 90], ['kill', 'Skeleton', 8, 130],
-    ['item', 'Mithril Ore', 8, 180], ['depth', null, 10, 220]
+    ['item', 'Mithril Ore', 8, 180], ['depth', null, 10, 220],
+    ['event', 'cook', 5, 60], ['event', 'craft', 1, 100], ['event', 'dungeonBank', 1, 140]
 ];
+const TASK_EVENT_TEXT = {
+    cook: n => `Cook ${n} fish at the Chef's House`,
+    craft: n => `Craft ${n} item${n > 1 ? 's' : ''} at the Forge`,
+    dungeonBank: n => `Use a dungeon Bank ${n} time${n > 1 ? 's' : ''}`
+};
 function questAt(number) {
     if (number < QUESTS.length) return QUESTS[number];
     const k = number - QUESTS.length, round = Math.floor(k / TASKS.length);
     const [type, target, amount, pay] = TASKS[k % TASKS.length];
-    const reward = Math.round(pay * (1 + Math.min(round, 12) * 0.15));
+    const reward = Math.round(pay * (1 + round * 0.2));
     if (type === 'depth') {
-        const lvl = Math.min(MAX_DUNGEON_LEVEL, Math.round(amount + round * 8));
-        return { text: `Descend to Level ${lvl} of any dungeon`, depth: lvl, need: lvl, reward };
+        const lvl = Math.min(MAX_DUNGEON_LEVEL, Math.round(amount + round * 6));
+        return { text: `Task ${number + 1}: Descend to Level ${lvl} of any dungeon`, depth: lvl, need: lvl, reward };
     }
-    const need = Math.min(60, Math.round(amount * (1 + round * 0.25)));
-    const verb = type === 'kill' ? `Defeat ${need} ${target}s` : `Bring me ${need} ${target}`;
+    const need = (type === 'event' && amount <= 2) ? amount : Math.min(80, Math.round(amount * (1 + round * 0.25)));
+    const verb = type === 'kill' ? `Defeat ${need} ${target}s`
+        : type === 'event' ? TASK_EVENT_TEXT[target](need)
+        : `Bring me ${need} ${target}`;
     return { text: `Task ${number + 1}: ${verb}`, [type]: target, need, reward };
 }
 function questProgress(q) {
@@ -2379,7 +2415,15 @@ function questProgress(q) {
         return i === -1 ? 0 : inventory[i].count;
     }
     if (q.depth) return quest.deepest || 0;
+    if (q.event) return (quest.events && quest.events[q.event]) || 0;
     return quest.kills;
+}
+function recordQuestEvent(name, amount = 1) {
+    if (!quest.events) quest.events = {};
+    quest.events[name] = (quest.events[name] || 0) + amount;
+    const q = questAt(quest.number);
+    if (quest.active && q.event === name && quest.events[name] < q.need)
+        showMessage(`Quest: ${quest.events[name]}/${q.need} ${name === 'bank' ? 'coins deposited' : name}`);
 }
 function recordDungeonDepth(level) {
     if (level > (quest.deepest || 0)) quest.deepest = level;
@@ -2476,18 +2520,19 @@ function openQuest() {
         return openMenu(`Elder: ${q.text} (reward ${q.reward} coins)`, [['Accept quest', () => {
             quest.active = true;
             quest.kills = 0;
+            quest.events = {};
             closeMenu();
         }]]);
     }
     const i = inventory.findIndex(x => x && x.name === q.item);
     const have = questProgress(q);
     openMenu(`Elder: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, have < q.need ? [] : [['Claim reward', () => {
-        if (q.item) {
+        if (q.item && i !== -1) {
             inventory[i].count -= q.need;
             if (!inventory[i].count) inventory[i] = null;
         }
         coins += q.reward;
-        quest = { number: quest.number + 1, active: false, kills: 0, deepest: quest.deepest || 0, list: 3 };
+        quest = { number: quest.number + 1, active: false, kills: 0, deepest: quest.deepest || 0, events: {}, list: 4 };
         showMessage(`Quest complete! +${q.reward} coins`);
         openQuest();
     }]]);
@@ -3148,6 +3193,7 @@ function useDungeonBank() {
         returnPos: Object.assign({}, dungeonReturn)
     };
     updateSavedInventory();
+    recordQuestEvent('dungeonBank');
     saveProgress();
     showMessage('Dungeon bank opened. Progress saved — you will wake here if you die.');
     openStation('bank');
@@ -3397,7 +3443,7 @@ function addSkillButtons() {
 // ---------- Current quest, shown at the top left ----------
 function drawQuestTracker() {
     const q = questAt(quest.number);
-    let title = 'No quest yet', text = 'Visit the Village Elder in town.', status = '';
+    let title = 'Next Quest', text = q ? q.text : 'Visit the Village Elder in town.', status = 'Talk to the Village Elder to accept';
     if (quest.active) {
         const have = questProgress(q);
         title = 'Quest';
@@ -3469,6 +3515,7 @@ function potionOffers() {
             if (coins < item.price) return showMessage('Not enough coins');
             if (!addItemToInventory(name, 1)) return showMessage('Your inventory is full');
             coins -= item.price;
+            recordQuestEvent('shop');
             openStation('shop');
         }]);
 }

@@ -18,6 +18,7 @@ The game mixes cozy gathering and progression with risky dungeon crawling. Use t
 
 - **Accounts and saves** – Create an account to keep your character, gear, coins, and progress.
 - **Isometric exploration** – Wander an open overworld with a town, resources, caves, and dungeon entrances.
+- **Guided quests and endless tasks** – Start with step-by-step quests that teach chopping, mining, fishing, cooking, forging, banking, shopping, combat and dungeons, then take on endlessly scaling tasks from the Village Elder. Existing players keep their completed quests and continue where they left off.
 - **Skills and progression** – Train Woodcutting, Attack, Mining, Smithing, Fishing, Cooking, Defence, and Magic.
 - **Dark Souls–style leveling** – Spend coins to raise attributes like Vitality, Endurance, Strength, Dexterity, Intelligence, and Faith.
 - **Combat and loot** – Fight slimes and dungeon skeletons, defeat Skeleton Kings, and earn coins and materials.
