@@ -1557,6 +1557,7 @@ function loadProgress() {
                 list: 6,
                 completed: old.completed !== undefined ? old.completed : (old.number || 0),
                 active: false, current: null, offers: [], dungeonOffers: [],
+                doneIds: Array.isArray(old.doneIds) ? old.doneIds : [],
                 kills: old.kills || 0, deepest: old.deepest || 0, events: old.events || {}
             };
             if ((old.list || 3) < 6) {
@@ -2519,9 +2520,15 @@ const QUEST_TEMPLATES = [
       text: n => `Clear out ${n} Slimes near town` },
     { id: 'iron', group: 'gather', minLevel: 5, maxLevel: 14, item: 'Iron Ore', base: 4, max: 18, pay: 110,
       text: n => `Bring me ${n} Iron Ore (mine in the Iron Keeps further out)` },
+    { id: 'cook_feast', group: 'skill', minLevel: 5, maxLevel: 12, event: 'cook', base: 6, max: 20, pay: 95,
+      text: n => `Cook ${n} fish at the Chef's House for the town feast` },
+    { id: 'bank_strongbox', group: 'skill', minLevel: 6, maxLevel: 14, event: 'bank', base: 80, max: 400, pay: 110,
+      text: n => `Deposit ${n} coins in the Bank strongbox` },
     { id: 'orcs', group: 'combat', minLevel: 7, maxLevel: 14, minStat: { vitality: 12, strength: 12 },
       kill: 'Orc', base: 4, max: 14, pay: 140,
       text: n => `Defeat ${n} Orcs, far out in the wilds` },
+    { id: 'fish_haul', group: 'gather', minLevel: 8, maxLevel: 16, item: 'Raw Fish', base: 8, max: 25, pay: 130,
+      text: n => `Catch ${n} Raw Fish along the coast` },
     // Higher-level field quests so the Village Elder's board keeps scaling with you
     { id: 'wood_haul', group: 'gather', minLevel: 9, item: 'Logs', base: 20, max: 50, pay: 180,
       text: n => `Bring me ${n} Logs for the town lumberyard` },
@@ -2531,10 +2538,13 @@ const QUEST_TEMPLATES = [
     { id: 'orc_war', group: 'combat', minLevel: 12, minStat: { vitality: 15, strength: 15 },
       kill: 'Orc', base: 8, max: 24, pay: 300,
       text: n => `Clear out ${n} Orcs in the wilds` },
+    { id: 'iron_forge', group: 'gather', minLevel: 14, minStat: { strength: 16 },
+      item: 'Iron Ore', base: 14, max: 35, pay: 280,
+      text: n => `Deliver ${n} Iron Ore to the Forge` },
     { id: 'bank_vault', group: 'skill', minLevel: 15, event: 'bank', base: 300, max: 1200, pay: 320,
       text: n => `Deposit ${n} coins in the Bank vault` },
-    { id: 'orc_slayer', group: 'combat', minLevel: 20, minStat: { vitality: 22, strength: 22 },
-      kill: 'Orc', base: 15, max: 40, pay: 600,
+    { id: 'orc_slayer', group: 'combat', minLevel: 18, minStat: { vitality: 20, strength: 20 },
+      kill: 'Orc', base: 12, max: 30, pay: 450,
       text: n => `Defeat ${n} Orc raiders` },
     { id: 'iron_tithe', group: 'gather', minLevel: 25, minStat: { strength: 24 },
       item: 'Iron Ore', base: 20, max: 50, pay: 700,
@@ -2549,6 +2559,9 @@ const QUEST_TEMPLATES = [
     { id: 'mithril', group: 'gather', dungeon: true, minLevel: 12,
       minStat: { vitality: 14 }, item: 'Mithril Ore', base: 3, max: 12, pay: 240,
       text: n => `Bring me ${n} Mithril Ore (skeletons drop it in deeper levels)` },
+    { id: 'skeletons_elite', group: 'combat', dungeon: true, minLevel: 16,
+      minStat: { vitality: 18, strength: 18 }, kill: 'Skeleton', base: 10, max: 25, pay: 380,
+      text: n => `Defeat ${n} Skeletons in the deeper dungeon levels` },
     { id: 'depth3', group: 'depth', dungeon: true, minLevel: 9, minStat: { vitality: 13 },
       depth: 3, fixed: true, pay: 200, text: n => `Descend to Level ${n} of any dungeon` },
     { id: 'depth5', group: 'depth', dungeon: true, minLevel: 18,
@@ -2570,7 +2583,8 @@ const LEGACY_QUESTS = [
     ['kill', 'Orc', 5], ['item', 'Iron Ore', 5], ['kill', 'Skeleton', 8], ['depth', null, 5],
     ['item', 'Mithril Ore', 5], ['depth', null, 15]
 ];
-let quest = { list: 6, completed: 0, active: false, current: null, offers: [], dungeonOffers: [], kills: 0, deepest: 0, events: {} };
+let quest = { list: 6, completed: 0, active: false, current: null, offers: [], dungeonOffers: [],
+    doneIds: [], kills: 0, deepest: 0, events: {} };
 
 function legacyQuestOffer(number) {
     const spec = LEGACY_QUESTS[number];
@@ -2591,11 +2605,14 @@ function legacyQuestOffer(number) {
 
 function questAvailable(t, inDungeon = false) {
     if (!!t.dungeon !== inDungeon) return false;  // village posts field quests, dungeon banks post the hard ones
+    if ((quest.doneIds || []).includes(t.id)) return false;  // never post a quest you already completed
     if (playerLevel() < (t.minLevel || 1)) return false;
     if (t.maxLevel && playerLevel() > t.maxLevel) return false;  // starter quests retire as you level
     for (const [stat, req] of Object.entries(t.minStat || {}))
         if ((attributes[stat] || 10) < req) return false;
-    const tutorialsActive = quest.completed < TUTORIAL_COUNT && playerLevel() <= 5;
+    const doneIds = quest.doneIds || [];
+    const tutorialsActive = quest.completed < TUTORIAL_COUNT && playerLevel() <= 5 &&
+        QUEST_TEMPLATES.some(x => x.tutorial && !!x.dungeon === inDungeon && !doneIds.includes(x.id));
     if (!!t.tutorial !== tutorialsActive) return false;
     if (t.depth && (quest.deepest || 0) < t.depth - 2) return false;  // never offer a depth you can't reach yet
     return true;
@@ -2632,12 +2649,13 @@ function generateQuestOffers(inDungeon = false) {
         const level = playerLevel();
         const need = Math.min(40, 4 + Math.floor(level * 1.5));
         const reward = 40 + level * 20;
+        const unique = `${level}_${quest.completed || 0}`;
         if (inDungeon) return [{
-            id: 'd_generic', kill: 'Skeleton', need, reward, reqText: `Lv ${level}+`,
+            id: `d_generic_${unique}`, kill: 'Skeleton', need, reward, reqText: `Lv ${level}+`,
             text: n => `Defeat ${n} Skeletons in a dungeon`
         }];
         return [{
-            id: 'generic', item: 'Logs', need, reward, reqText: `Lv ${level}+`,
+            id: `generic_${unique}`, item: 'Logs', need, reward, reqText: `Lv ${level}+`,
             text: n => `Bring me ${n} Logs`
         }];
     }
@@ -2772,8 +2790,8 @@ function questBoardOffers(inDungeon) {
     const key = inDungeon ? 'dungeonOffers' : 'offers';
     const list = quest[key];
     const valid = Array.isArray(list) && list.length && list.every(o => {
-        if (!o) return false;
-        if (o.id === 'generic' || o.id === 'd_generic') return true;
+        if (!o || (quest.doneIds || []).includes(o.id)) return false;
+        if (/^(d_)?generic_/.test(o.id)) return true;
         const t = QUEST_TEMPLATES.find(x => x.id === o.id);
         return t && questAvailable(t, inDungeon);
     });
@@ -2791,6 +2809,7 @@ function claimQuest(q, inDungeon = false) {
     }
     coins += q.reward;
     quest.completed = (quest.completed || 0) + 1;
+    if (q.id && !quest.doneIds.includes(q.id)) quest.doneIds.push(q.id);
     // Reset the quest state and refresh both boards, without posting another board right away.
     quest.active = false;
     quest.current = null;
@@ -2851,7 +2870,8 @@ function openQuestGuide() {
         `Lv ${playerLevel()} · ${quest.completed || 0} quests done · deepest dungeon L${quest.deepest || 0}</div>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">First quest:</b> Go to the Village Elder ` +
         `(purple tent just south of the town square) and pick 1 of 3 quests. Bring back what it asks for, ` +
-        `then claim your coins. When you finish a quest or level up, the quest resets and a harder board is posted.</p>` +
+        `then claim your coins. Completed quests never appear again — finishing one or leveling up ` +
+        `resets the quest and posts a fresh, harder board.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Two quest boards:</b> The Village Elder posts starter ` +
         `and field quests. The Bank inside a dungeon posts the <b>hard dungeon quests</b> (Skeletons, Mithril Ore, ` +
         `Skeleton King / depth) — they unlock with your level, attributes and dungeon depth. You can abandon a ` +
