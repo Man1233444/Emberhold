@@ -544,6 +544,18 @@ function getActiveTrees() {
     return [...spawnGrove(), ...allTrees].filter(t => !nearBuildings(getTrunkPosition(t)));
 }
 
+const TREE_CHAIN_RADIUS = 180;   // trunk-to-trunk distance for "next to it" trees
+function chopTree(t) {
+    t.isChopped = true;
+    t.respawnTimer = 400;
+    broadcastNodePatch(t.id, { isChopped: true, respawnTimer: 400 });
+    gainXp('woodcutting', 25);
+    if (Math.random() < levelOf('woodcutting') * 0.02) addItemToInventory('Logs', 1); // bonus log
+    if (perks.woodsman) addItemToInventory('Logs', 1);
+    if (perks.vein && Math.random() < 0.3) addItemToInventory('Logs', 1);
+    addItemToInventory('Logs', 1);
+}
+
 function getActiveSlimes() {
     if (builtCave) return builtCave.monsters;
     if (builtDungeon) return builtDungeon.monsters;
@@ -871,16 +883,14 @@ const aim = navAim();
             
             if (distToTrunk <= treeTemplate.trunkRadius + 25 && hasStamina()) {
                 wearTool();
-                targetTree.isChopped = true; 
-                targetTree.respawnTimer = 400;
+                // Neighbouring trees are felled automatically with the one you clicked.
+                const neighbors = activeTrees.filter(t => t !== targetTree && !t.isChopped &&
+                    Math.hypot(getTrunkPosition(t).x - trunk.x, getTrunkPosition(t).y - trunk.y) <= TREE_CHAIN_RADIUS);
+                chopTree(targetTree);
+                for (const t of neighbors) chopTree(t);
                 if (typeof route !== 'undefined') route.key = '';   // obstacle changed: recompute paths
-                broadcastNodePatch(targetTree.id, { isChopped: true, respawnTimer: 400 });
-            gainXp('woodcutting', 25);
-            if (Math.random() < levelOf('woodcutting') * 0.02) addItemToInventory('Logs', 1); // bonus log
-            if (perks.woodsman) addItemToInventory('Logs', 1);
-            if (perks.vein && Math.random() < 0.3) addItemToInventory('Logs', 1);
-                addItemToInventory('Logs', 1); 
-                targetTree = null; 
+                if (neighbors.length) showMessage(`Chopped ${neighbors.length + 1} nearby trees!`);
+                targetTree = null;
             }
         }
     }
@@ -1364,7 +1374,7 @@ hp.current = Math.min(hp.max, hp.current + hpDt * (perks.regen ? 0.6 : 0.2)
             slime.cooldown = slime.hard ? (slime.boss ? 48 : 54) : 70; // dungeon skeletons strike more often
             slime.attackAt = Date.now();
             const raw = slime.damage || MONSTERS[slime.kind].damage;
-window.gameStats[0].current -= Math.max(1, raw - Math.floor((armorDefence() + levelOf('defence')) / 4)
+window.gameStats[0].current -= Math.max(1, raw - Math.floor((armorDefence() + defenceBonus() + levelOf('defence')) / 4)
     - Math.floor((attributes.faith - 10) / 2) - (perks.thickskin ? 2 : 0));
 wearArmor();
 gainXp('defence', 5);
@@ -2779,7 +2789,8 @@ function openQuestGuide() {
         `and field quests. The Bank inside a dungeon posts the <b>hard dungeon quests</b> (Skeletons, Mithril Ore, ` +
         `Skeleton King / depth) — they unlock with your level, attributes and dungeon depth. You can abandon a ` +
         `quest at any time to pick another.</p>` +
-        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Gathering:</b> Click trees in the woods for Logs. ` +
+        `<p style="margin:6px 0;"><b style="color:#ffcf76;">Gathering:</b> Click trees in the woods for Logs — ` +
+        `trees right next to the one you chop fall automatically too. ` +
         `Click ore rocks in the Copper Halls near town (Copper Ore), the Iron Keeps further out (Iron Ore), ` +
         `and deeper dungeons (Mithril Ore). Click the water along the coast to catch Raw Fish.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Cooking &amp; food:</b> At the Chef's House, cook ` +
@@ -2792,7 +2803,8 @@ function openQuestGuide() {
         `and coins. Buy a Save Stone at the Shop to protect your whole inventory if you die. Dungeon Banks also ` +
         `store your gear and set your respawn checkpoint inside the dungeon.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Shop &amp; leveling:</b> The Shop sells Bread, ` +
-        `potions and Save Stones, and buys your loot. Use the <b>Level Up</b> button to spend coins on attributes ` +
+        `potions (including a Defence Potion for +10 defence), and Save Stones, and buys your loot. ` +
+        `Use the <b>Level Up</b> button to spend coins on attributes ` +
         `(Vitality, Endurance, Strength, Dexterity, Intelligence, Faith); <b>Perks</b> unlocks skill-tree bonuses.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Dungeons (hard content):</b> Enter the dungeon ` +
         `buildings out in the wilds. Fight through the maze and beat its Skeleton King to unlock the Cave hole ` +
@@ -3618,6 +3630,7 @@ const boosts = {};
 const boosted = (name) => Date.now() < (boosts[name] || 0);
 const meleeBonus = () => (boosted('strength') ? 10 : 0) + (attributes.strength - 10) * 2
     + (perks.strength ? 6 : 0) + (perks.brute ? 10 : 0) + (perks.mastery || 0);
+const defenceBonus = () => boosted('defence') ? 10 : 0;
 const magicBonus = () => (attributes.intelligence - 10) * 2
     + (perks.spark ? 8 : 0) + (perks.archmage ? 15 : 0) + (perks.mastery || 0);
 
@@ -3838,6 +3851,7 @@ const USABLES = {
         if (!repaired) return false;
     } },
     'Strength Potion': { price: 30, about: '+10 damage for 1 minute', use() { boosts.strength = Date.now() + 60000; } },
+    'Defence Potion':  { price: 30, about: '+10 defence for 1 minute, one use', use() { boosts.defence = Date.now() + 60000; } },
     'Speed Potion':    { price: 20, about: 'move 25% faster for 1 minute', use() { boosts.speed = Date.now() + 60000; } },
     'XP Book':         { price: 80, about: '+50% XP for 5 minutes', use() { boosts.xp = Date.now() + 300000; } },
     'Teleport Tablet': { price: 30, about: 'return to town, one use', use() {
