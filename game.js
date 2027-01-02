@@ -565,6 +565,7 @@ function getActiveSlimes() {
 
 // PART 3: Mouse Input, Inventory Clicks, and Crafting Logic
 let targetTree = null;
+let treeChainActive = false;   // true while auto-walking between adjacent trees
 let craftingOpen = false;
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -883,14 +884,28 @@ const aim = navAim();
             
             if (distToTrunk <= treeTemplate.trunkRadius + 25 && hasStamina()) {
                 wearTool();
-                // Neighbouring trees are felled automatically with the one you clicked.
-                const neighbors = activeTrees.filter(t => t !== targetTree && !t.isChopped &&
-                    Math.hypot(getTrunkPosition(t).x - trunk.x, getTrunkPosition(t).y - trunk.y) <= TREE_CHAIN_RADIUS);
                 chopTree(targetTree);
-                for (const t of neighbors) chopTree(t);
                 if (typeof route !== 'undefined') route.key = '';   // obstacle changed: recompute paths
-                if (neighbors.length) showMessage(`Chopped ${neighbors.length + 1} nearby trees!`);
+                // Walk to the nearest adjacent tree and chop that one next, one at a time.
+                const nextTree = activeTrees
+                    .filter(t => !t.isChopped &&
+                        Math.hypot(getTrunkPosition(t).x - trunk.x, getTrunkPosition(t).y - trunk.y) <= TREE_CHAIN_RADIUS)
+                    .sort((a, b) => {
+                        const pa = getTrunkPosition(a), pb = getTrunkPosition(b);
+                        return Math.hypot(pa.x - playerX, pa.y - playerY) - Math.hypot(pb.x - playerX, pb.y - playerY);
+                    })[0];
                 targetTree = null;
+                if (nextTree && window.gameStats[1].current >= SP_PER_WORK) {
+                    if (!treeChainActive) showMessage('Auto-chopping nearby trees...');
+                    treeChainActive = true;
+                    targetTree = nextTree;
+                    const nextTrunk = getTrunkPosition(nextTree);
+                    targetX = nextTrunk.x;
+                    targetY = nextTrunk.y + 36;
+                    if (typeof route !== 'undefined') route.key = '';
+                } else {
+                    treeChainActive = false;
+                }
             }
         }
     }
@@ -1622,6 +1637,7 @@ function handleClick(event) {
     const x = p.x + cameraX, y = p.y + cameraY;
 
     targetTree = targetRock = targetSlime = targetStation = targetDungeon = null;
+    treeChainActive = false;
     fishingSpot = false;
 closeMenu();
     mineTimer = 0;
@@ -2790,7 +2806,7 @@ function openQuestGuide() {
         `Skeleton King / depth) — they unlock with your level, attributes and dungeon depth. You can abandon a ` +
         `quest at any time to pick another.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Gathering:</b> Click trees in the woods for Logs — ` +
-        `trees right next to the one you chop fall automatically too. ` +
+        `after each tree, you automatically walk to the next adjacent tree and chop it too, one at a time. ` +
         `Click ore rocks in the Copper Halls near town (Copper Ore), the Iron Keeps further out (Iron Ore), ` +
         `and deeper dungeons (Mithril Ore). Click the water along the coast to catch Raw Fish.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Cooking &amp; food:</b> At the Chef's House, cook ` +
@@ -3356,6 +3372,7 @@ function teleport(x, y) {
     playerX = targetX = x;
     playerY = targetY = y;
     targetRock = targetSlime = targetTree = targetStation = targetDungeon = null;
+    treeChainActive = false;
 }
 
 // Clicking a building walks you to its door and takes you inside level 1 of its dungeon.
