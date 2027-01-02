@@ -692,7 +692,7 @@ if (typeof document !== 'undefined') {
 if (typeof window !== 'undefined') {
     window.toggleMusic = toggleMusic;
     window.setMusicVolume = setMusicVolume;
-    window.openSettings = () => openSettings();
+    // openSettings is a top-level function declaration, so it is already global.
 }
 
 // PART 4: Tile & Terrain Rendering Loop
@@ -2843,7 +2843,7 @@ function openSettings() {
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
-    menu.style.cssText = 'position:absolute;right:10px;top:36px;width:330px;max-height:440px;overflow:auto;' +
+    menu.style.cssText = 'position:absolute;left:290px;top:80px;width:330px;max-height:440px;overflow:auto;' +
         'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
         'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:12px;z-index:9999;font-size:12px;line-height:1.45;';
     const heading = document.createElement('h3');
