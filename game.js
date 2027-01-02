@@ -2843,9 +2843,9 @@ function openSettings() {
     closeMenu();
     const menu = document.createElement('div');
     menu.id = 'townMenu';
-    menu.style.cssText = 'position:absolute;left:290px;top:80px;width:330px;max-height:440px;overflow:auto;' +
+    menu.style.cssText = 'position:absolute;left:290px;top:80px;width:300px;max-height:400px;overflow:auto;box-sizing:border-box;' +
         'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
-        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:12px;z-index:9999;font-size:12px;line-height:1.45;';
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:10px;z-index:9999;font-size:11px;line-height:1.45;';
     const heading = document.createElement('h3');
     heading.textContent = 'Settings';
     heading.style.cssText = 'color:#e89a3c;margin:0 0 8px;border-bottom:1px solid #6a4e28;padding-bottom:6px;font-size:15px;';
@@ -2875,7 +2875,7 @@ function openSettings() {
     slider.max = '100';
     slider.step = '1';
     slider.value = String(Math.round(musicVolume * 100));
-    slider.style.cssText = 'width:100%;accent-color:#e89a3c;cursor:pointer;';
+    slider.style.cssText = 'display:block;box-sizing:border-box;width:100%;height:16px;padding:0;margin:0;accent-color:#e89a3c;cursor:pointer;';
     slider.oninput = () => {
         const v = Number(slider.value) / 100;
         if (v > 0 && musicMuted) {
