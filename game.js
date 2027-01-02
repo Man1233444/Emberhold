@@ -615,17 +615,30 @@ const MUSIC_TRACKS = {
     world:   encodeURIComponent('Otto Halmén - Sylvan Waltz.mp3'),
     dungeon: 'nuclear_cave.mp3'
 };
-let musicPlayers = null, currentTrack = null, musicUnlocked = false, musicMuted = false;
-try { musicMuted = localStorage.getItem('mmo_music_muted') === '1'; } catch (e) {}
+const MUSIC_BASE_VOLUME = { world: 0.45, dungeon: 0.4 };
+let musicPlayers = null, currentTrack = null, musicUnlocked = false, musicMuted = false, musicVolume = 0.7;
+try {
+    musicMuted = localStorage.getItem('mmo_music_muted') === '1';
+    const savedVolume = parseFloat(localStorage.getItem('mmo_music_volume'));
+    if (!Number.isNaN(savedVolume)) musicVolume = Math.max(0, Math.min(1, savedVolume));
+} catch (e) {}
 
 function musicButtonLabel() {
     const btn = typeof document !== 'undefined' && document.getElementById('musicToggle');
-    if (btn) btn.textContent = musicMuted ? '♪ OFF' : '♪ ON';
+    if (btn) btn.textContent = (musicMuted || musicVolume <= 0) ? '♪ OFF' : '♪ ON';
 }
 
 function toggleMusic() {
     musicMuted = !musicMuted;
+    if (!musicMuted && musicVolume <= 0) setMusicVolume(0.7);
     try { localStorage.setItem('mmo_music_muted', musicMuted ? '1' : '0'); } catch (e) {}
+    musicButtonLabel();
+    updateMusic();
+}
+
+function setMusicVolume(value) {
+    musicVolume = Math.max(0, Math.min(1, Number(value) || 0));
+    try { localStorage.setItem('mmo_music_volume', String(musicVolume)); } catch (e) {}
     musicButtonLabel();
     updateMusic();
 }
@@ -638,12 +651,12 @@ function updateMusic() {
             const audio = new Audio(src);
             audio.loop = true;
             audio.preload = 'auto';
-            audio.volume = name === 'world' ? 0.45 : 0.4;
             musicPlayers[name] = audio;
         }
     }
-    const desired = musicMuted ? null : ((builtDungeon || builtCave) ? 'dungeon' : 'world');
+    const desired = (musicMuted || musicVolume <= 0) ? null : ((builtDungeon || builtCave) ? 'dungeon' : 'world');
     for (const [name, audio] of Object.entries(musicPlayers)) {
+        audio.volume = (MUSIC_BASE_VOLUME[name] || 0.4) * musicVolume;
         if (name !== desired && !audio.paused) audio.pause();
     }
     if (desired && musicUnlocked) {
@@ -663,7 +676,11 @@ if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', unlockMusic, { passive: true });
     document.addEventListener('keydown', unlockMusic, { passive: true });
 }
-if (typeof window !== 'undefined') window.toggleMusic = toggleMusic;
+if (typeof window !== 'undefined') {
+    window.toggleMusic = toggleMusic;
+    window.setMusicVolume = setMusicVolume;
+    window.openSettings = () => openSettings();
+}
 
 // PART 4: Tile & Terrain Rendering Loop
 const TILE_W = 256; 
@@ -2696,14 +2713,16 @@ function claimQuest(q, inDungeon = false) {
     }
     coins += q.reward;
     quest.completed = (quest.completed || 0) + 1;
+    // Reset the quest state and refresh both boards, without posting another board right away.
     quest.active = false;
     quest.current = null;
     quest.kills = 0;
     quest.events = {};
     quest.offers = generateQuestOffers();
     quest.dungeonOffers = generateQuestOffers(true);
-    showMessage(`Quest complete! +${q.reward} coins`);
-    openQuest(inDungeon);
+    closeMenu();
+    showMessage(`Quest complete! +${q.reward} coins · boards refreshed`);
+    saveProgress();
 }
 
 function openQuest(inDungeon = false) {
@@ -2722,10 +2741,6 @@ function openQuest(inDungeon = false) {
             showMessage('Quest abandoned. Pick another from the board.');
             openQuest(inDungeon);
         }]);
-        options.push(['Post different quests', () => {
-            quest[inDungeon ? 'dungeonOffers' : 'offers'] = generateQuestOffers(inDungeon);
-            openQuest(inDungeon);
-        }]);
         options.push(['Quest Guide / How to play', openQuestGuide]);
         return questMenu(`${board}: ${q.text}. Progress ${Math.min(have, q.need)}/${q.need}`, options);
     }
@@ -2740,10 +2755,6 @@ function openQuest(inDungeon = false) {
             showMessage(`Quest accepted: ${offer.text}`);
         }
     ]);
-    options.push(['Post different quests', () => {
-        quest[inDungeon ? 'dungeonOffers' : 'offers'] = generateQuestOffers(inDungeon);
-        openQuest(inDungeon);
-    }]);
     options.push(['Quest Guide / How to play', openQuestGuide]);
     questMenu(`${board}: pick 1 of ${offers.length} quest${offers.length === 1 ? '' : 's'} ` +
         `(Lv ${playerLevel()} · harder quests unlock with level & stats)`, options);
@@ -2763,11 +2774,11 @@ function openQuestGuide() {
         `Lv ${playerLevel()} · ${quest.completed || 0} quests done · deepest dungeon L${quest.deepest || 0}</div>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">First quest:</b> Go to the Village Elder ` +
         `(purple tent just south of the town square) and pick 1 of 3 quests. Bring back what it asks for, ` +
-        `then claim your coins. New quests are posted whenever you finish or reroll the board.</p>` +
+        `then claim your coins. When you finish a quest, the quest resets and a fresh board is posted.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Two quest boards:</b> The Village Elder posts starter ` +
         `and field quests. The Bank inside a dungeon posts the <b>hard dungeon quests</b> (Skeletons, Mithril Ore, ` +
         `Skeleton King / depth) — they unlock with your level, attributes and dungeon depth. You can abandon a ` +
-        `quest or ask for different ones at any time.</p>` +
+        `quest at any time to pick another.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Gathering:</b> Click trees in the woods for Logs. ` +
         `Click ore rocks in the Copper Halls near town (Copper Ore), the Iron Keeps further out (Iron Ore), ` +
         `and deeper dungeons (Mithril Ore). Click the water along the coast to catch Raw Fish.</p>` +
@@ -2795,6 +2806,63 @@ function openQuestGuide() {
         menu.appendChild(b);
     };
     btn('Back to quests', () => openQuest(!!builtDungeon));
+    btn('Close', closeMenu);
+    document.getElementById('gameScreen').appendChild(menu);
+}
+
+// Settings: mute music, adjust music volume, and jump to the quest guide.
+function openSettings() {
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.id = 'townMenu';
+    menu.style.cssText = 'position:absolute;left:290px;top:80px;width:330px;max-height:440px;overflow:auto;' +
+        'background:linear-gradient(#100d0b,#211913 55%,#120e0b);border:2px solid #8a6734;' +
+        'box-shadow:0 0 26px rgba(0,0,0,.95);color:#d8c7a3;font-family:Georgia,serif;padding:12px;z-index:9999;font-size:12px;line-height:1.45;';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Settings';
+    heading.style.cssText = 'color:#e89a3c;margin:0 0 8px;border-bottom:1px solid #6a4e28;padding-bottom:6px;font-size:15px;';
+    menu.appendChild(heading);
+
+    const btn = (label, action) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.style.cssText = 'display:block;width:100%;margin:6px 0 0;text-align:left;font-size:11px;';
+        b.onclick = action;
+        menu.appendChild(b);
+        return b;
+    };
+    const muteBtn = btn(`Music: ${(musicMuted || musicVolume <= 0) ? 'Muted' : 'On'}`, () => {
+        toggleMusic();
+        openSettings();
+    });
+
+    const volRow = document.createElement('div');
+    volRow.style.cssText = 'margin:10px 0 4px;';
+    const volLabel = document.createElement('label');
+    volLabel.textContent = `Music volume: ${Math.round(musicVolume * 100)}%`;
+    volLabel.style.cssText = 'display:block;margin-bottom:5px;color:#ffcf76;';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '1';
+    slider.value = String(Math.round(musicVolume * 100));
+    slider.style.cssText = 'width:100%;accent-color:#e89a3c;cursor:pointer;';
+    slider.oninput = () => {
+        const v = Number(slider.value) / 100;
+        if (v > 0 && musicMuted) {
+            musicMuted = false;
+            try { localStorage.setItem('mmo_music_muted', '0'); } catch (e) {}
+        }
+        setMusicVolume(v);
+        volLabel.textContent = `Music volume: ${slider.value}%`;
+        muteBtn.textContent = `Music: ${(musicMuted || musicVolume <= 0) ? 'Muted' : 'On'}`;
+    };
+    volRow.appendChild(volLabel);
+    volRow.appendChild(slider);
+    menu.appendChild(volRow);
+
+    btn('Quest Guide / How to play', openQuestGuide);
     btn('Close', closeMenu);
     document.getElementById('gameScreen').appendChild(menu);
 }
@@ -3701,6 +3769,7 @@ function addSkillButtons() {
     homeButton = button('Home', 232, goHome);
     button('Perks', 324, openSkillTree);
     button('Guide', 416, openQuestGuide);
+    button('Settings', 508, openSettings);
     applyPerks();
 }
 
