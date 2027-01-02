@@ -2474,50 +2474,71 @@ const ARMOR = [
 // hard dungeon quests (Skeletons, Mithril, Skeleton King / depth). Boards show up to 3
 // quests unlocked by your level, attributes and dungeon depth, and you pick one.
 const QUEST_TEMPLATES = [
-    // Guided starter quests: teach each system one at a time
-    { id: 't_logs', group: 'gather', tutorial: true, minLevel: 1, item: 'Logs', base: 5, pay: 20,
+    // Guided starter quests: teach each system one at a time (retire as you level up)
+    { id: 't_logs', group: 'gather', tutorial: true, minLevel: 1, maxLevel: 5, item: 'Logs', base: 5, pay: 20,
       text: n => `Chop trees and bring me ${n} Logs (click trees in the woods)` },
-    { id: 't_copper', group: 'gather', tutorial: true, minLevel: 1, item: 'Copper Ore', base: 3, pay: 35,
+    { id: 't_copper', group: 'gather', tutorial: true, minLevel: 1, maxLevel: 5, item: 'Copper Ore', base: 3, pay: 35,
       text: n => `Mine ${n} Copper Ore in the Copper Halls near town` },
-    { id: 't_fish', group: 'gather', tutorial: true, minLevel: 1, item: 'Raw Fish', base: 3, pay: 45,
+    { id: 't_fish', group: 'gather', tutorial: true, minLevel: 1, maxLevel: 5, item: 'Raw Fish', base: 3, pay: 45,
       text: n => `Catch ${n} Raw Fish at the coast (click the water)` },
-    { id: 't_cook', group: 'skill', tutorial: true, minLevel: 1, item: 'Cooked Fish', base: 2, pay: 60,
+    { id: 't_cook', group: 'skill', tutorial: true, minLevel: 1, maxLevel: 5, item: 'Cooked Fish', base: 2, pay: 60,
       text: n => `Cook ${n} fish at the Chef's House and bring me ${n} Cooked Fish` },
-    { id: 't_craft', group: 'skill', tutorial: true, minLevel: 1, event: 'craft', base: 1, fixed: true, pay: 80,
+    { id: 't_craft', group: 'skill', tutorial: true, minLevel: 1, maxLevel: 5, event: 'craft', base: 1, fixed: true, pay: 80,
       text: () => 'Craft your own weapon at the Forge (draw and classify it)' },
-    { id: 't_bank', group: 'skill', tutorial: true, minLevel: 1, event: 'bank', base: 20, pay: 60,
+    { id: 't_bank', group: 'skill', tutorial: true, minLevel: 1, maxLevel: 5, event: 'bank', base: 20, pay: 60,
       text: n => `Deposit ${n} coins in the Bank (your coins are safe there)` },
-    { id: 't_slimes', group: 'combat', tutorial: true, minLevel: 1, kill: 'Slime', base: 5, pay: 25,
+    { id: 't_slimes', group: 'combat', tutorial: true, minLevel: 1, maxLevel: 5, kill: 'Slime', base: 5, pay: 25,
       text: n => `Defeat ${n} Slimes around town (click a slime to attack)` },
-    { id: 't_shop', group: 'skill', tutorial: true, minLevel: 1, event: 'shop', base: 1, fixed: true, pay: 40,
+    { id: 't_shop', group: 'skill', tutorial: true, minLevel: 1, maxLevel: 5, event: 'shop', base: 1, fixed: true, pay: 40,
       text: () => 'Buy something at the Shop (bread, potions or a Save Stone)' },
-    { id: 't_dbank', group: 'skill', tutorial: true, dungeon: true, minLevel: 1,
+    { id: 't_dbank', group: 'skill', tutorial: true, dungeon: true, minLevel: 1, maxLevel: 5,
       event: 'dungeonBank', base: 1, fixed: true, pay: 150,
       text: () => 'Use a Bank inside a dungeon (sets your respawn)' },
 
-    // Open-ended quests, unlocked by player level and attributes
-    { id: 'logs', group: 'gather', minLevel: 1, item: 'Logs', base: 10, max: 30, pay: 35,
+    // Open-ended quests, unlocked by player level and attributes; starter ones retire at higher levels
+    { id: 'logs', group: 'gather', minLevel: 1, maxLevel: 5, item: 'Logs', base: 10, max: 30, pay: 35,
       text: n => `Bring me ${n} Logs` },
-    { id: 'copper', group: 'gather', minLevel: 1, item: 'Copper Ore', base: 5, max: 20, pay: 50,
+    { id: 'copper', group: 'gather', minLevel: 1, maxLevel: 5, item: 'Copper Ore', base: 5, max: 20, pay: 50,
       text: n => `Bring me ${n} Copper Ore (mine in the Copper Halls near town)` },
-    { id: 'fish', group: 'gather', minLevel: 1, item: 'Raw Fish', base: 4, max: 15, pay: 45,
+    { id: 'fish', group: 'gather', minLevel: 1, maxLevel: 5, item: 'Raw Fish', base: 4, max: 15, pay: 45,
       text: n => `Catch ${n} Raw Fish at the coast` },
-    { id: 'cook', group: 'skill', minLevel: 1, event: 'cook', base: 3, max: 12, pay: 55,
+    { id: 'cook', group: 'skill', minLevel: 1, maxLevel: 5, event: 'cook', base: 3, max: 12, pay: 55,
       text: n => `Cook ${n} fish at the Chef's House` },
-    { id: 'bank', group: 'skill', minLevel: 1, event: 'bank', base: 30, max: 300, pay: 45,
+    { id: 'bank', group: 'skill', minLevel: 1, maxLevel: 5, event: 'bank', base: 30, max: 300, pay: 45,
       text: n => `Deposit ${n} coins in the Bank` },
-    { id: 'craft', group: 'skill', minLevel: 2, event: 'craft', base: 1, fixed: true, pay: 70,
+    { id: 'craft', group: 'skill', minLevel: 2, maxLevel: 5, event: 'craft', base: 1, fixed: true, pay: 70,
       text: () => 'Craft a piece of gear at the Forge' },
-    { id: 'slimes', group: 'combat', minLevel: 1, kill: 'Slime', base: 6, max: 20, pay: 35,
+    { id: 'slimes', group: 'combat', minLevel: 1, maxLevel: 5, kill: 'Slime', base: 6, max: 20, pay: 35,
       text: n => `Defeat ${n} Slimes around town` },
-    { id: 'dbank', group: 'skill', dungeon: true, minLevel: 1,
+    { id: 'dbank', group: 'skill', dungeon: true, minLevel: 1, maxLevel: 10,
       event: 'dungeonBank', base: 1, fixed: true, pay: 120,
       text: () => 'Use a Bank inside a dungeon to set a checkpoint' },
-    { id: 'iron', group: 'gather', minLevel: 5, item: 'Iron Ore', base: 4, max: 18, pay: 110,
+    { id: 'copper_haul', group: 'gather', minLevel: 5, maxLevel: 12, item: 'Copper Ore', base: 8, max: 25, pay: 90,
+      text: n => `Bring me ${n} Copper Ore from the Copper Halls` },
+    { id: 'slime_hunt', group: 'combat', minLevel: 5, maxLevel: 12, kill: 'Slime', base: 10, max: 25, pay: 85,
+      text: n => `Clear out ${n} Slimes near town` },
+    { id: 'iron', group: 'gather', minLevel: 5, maxLevel: 14, item: 'Iron Ore', base: 4, max: 18, pay: 110,
       text: n => `Bring me ${n} Iron Ore (mine in the Iron Keeps further out)` },
-    { id: 'orcs', group: 'combat', minLevel: 7, minStat: { vitality: 12, strength: 12 },
+    { id: 'orcs', group: 'combat', minLevel: 7, maxLevel: 14, minStat: { vitality: 12, strength: 12 },
       kill: 'Orc', base: 4, max: 14, pay: 140,
       text: n => `Defeat ${n} Orcs, far out in the wilds` },
+    // Higher-level field quests so the Village Elder's board keeps scaling with you
+    { id: 'wood_haul', group: 'gather', minLevel: 9, item: 'Logs', base: 20, max: 50, pay: 180,
+      text: n => `Bring me ${n} Logs for the town lumberyard` },
+    { id: 'iron_haul', group: 'gather', minLevel: 10, minStat: { strength: 14 },
+      item: 'Iron Ore', base: 10, max: 30, pay: 220,
+      text: n => `Supply ${n} Iron Ore from the Iron Keeps` },
+    { id: 'orc_war', group: 'combat', minLevel: 12, minStat: { vitality: 15, strength: 15 },
+      kill: 'Orc', base: 8, max: 24, pay: 300,
+      text: n => `Clear out ${n} Orcs in the wilds` },
+    { id: 'bank_vault', group: 'skill', minLevel: 15, event: 'bank', base: 300, max: 1200, pay: 320,
+      text: n => `Deposit ${n} coins in the Bank vault` },
+    { id: 'orc_slayer', group: 'combat', minLevel: 20, minStat: { vitality: 22, strength: 22 },
+      kill: 'Orc', base: 15, max: 40, pay: 600,
+      text: n => `Defeat ${n} Orc raiders` },
+    { id: 'iron_tithe', group: 'gather', minLevel: 25, minStat: { strength: 24 },
+      item: 'Iron Ore', base: 20, max: 50, pay: 700,
+      text: n => `Deliver ${n} Iron Ore to the town smithy` },
     // Hard quests live in the dungeon, where the danger is
     { id: 'd_skel_hunt', group: 'combat', dungeon: true, minLevel: 6,
       minStat: { vitality: 12, strength: 12 }, kill: 'Skeleton', base: 3, max: 10, pay: 130,
@@ -2571,18 +2592,25 @@ function legacyQuestOffer(number) {
 function questAvailable(t, inDungeon = false) {
     if (!!t.dungeon !== inDungeon) return false;  // village posts field quests, dungeon banks post the hard ones
     if (playerLevel() < (t.minLevel || 1)) return false;
+    if (t.maxLevel && playerLevel() > t.maxLevel) return false;  // starter quests retire as you level
     for (const [stat, req] of Object.entries(t.minStat || {}))
         if ((attributes[stat] || 10) < req) return false;
-    if (!!t.tutorial !== (quest.completed < TUTORIAL_COUNT)) return false;
+    const tutorialsActive = quest.completed < TUTORIAL_COUNT && playerLevel() <= 5;
+    if (!!t.tutorial !== tutorialsActive) return false;
     if (t.depth && (quest.deepest || 0) < t.depth - 2) return false;  // never offer a depth you can't reach yet
     return true;
 }
 
 function questReqText(t) {
-    const reqs = [`Lv ${t.minLevel || 1}+`];
+    const reqs = [t.maxLevel ? `Lv ${t.minLevel || 1}-${t.maxLevel}` : `Lv ${t.minLevel || 1}+`];
     for (const [stat, need] of Object.entries(t.minStat || {}))
         reqs.push(`${stat.slice(0, 3).toUpperCase()} ${need}+`);
     return reqs.join(' · ');
+}
+
+function refreshQuestBoards() {
+    quest.offers = generateQuestOffers();
+    quest.dungeonOffers = generateQuestOffers(true);
 }
 
 function makeQuestOffer(t) {
@@ -2599,14 +2627,31 @@ function makeQuestOffer(t) {
 
 function generateQuestOffers(inDungeon = false) {
     const pool = QUEST_TEMPLATES.filter(t => questAvailable(t, inDungeon));
+    // Safety net: never leave a board empty, even for unusual attribute builds.
+    if (!pool.length) {
+        const level = playerLevel();
+        const need = Math.min(40, 4 + Math.floor(level * 1.5));
+        const reward = 40 + level * 20;
+        if (inDungeon) return [{
+            id: 'd_generic', kill: 'Skeleton', need, reward, reqText: `Lv ${level}+`,
+            text: n => `Defeat ${n} Skeletons in a dungeon`
+        }];
+        return [{
+            id: 'generic', item: 'Logs', need, reward, reqText: `Lv ${level}+`,
+            text: n => `Bring me ${n} Logs`
+        }];
+    }
+    // Prefer the tougher quests unlocked near your current level, so boards scale up as you level
+    const recent = pool.filter(t => (t.minLevel || 1) >= Math.max(1, playerLevel() - 6));
+    const source = recent.length >= 3 ? recent : pool;
     const chosen = [];
     // Offer one from each broad category when possible so the board always has variety
     for (const group of inDungeon ? ['combat', 'depth', 'skill'] : ['gather', 'combat', 'skill', 'depth']) {
-        const options = pool.filter(t => t.group === group && !chosen.includes(t));
+        const options = source.filter(t => t.group === group && !chosen.includes(t));
         if (options.length) chosen.push(options[Math.floor(Math.random() * options.length)]);
         if (chosen.length === 3) break;
     }
-    const rest = pool.filter(t => !chosen.includes(t));
+    const rest = source.filter(t => !chosen.includes(t));
     while (chosen.length < 3 && rest.length)
         chosen.push(rest.splice(Math.floor(Math.random() * rest.length), 1)[0]);
     return chosen.map(makeQuestOffer);
@@ -2725,7 +2770,14 @@ function questMenu(title, options) {
 
 function questBoardOffers(inDungeon) {
     const key = inDungeon ? 'dungeonOffers' : 'offers';
-    if (!Array.isArray(quest[key]) || !quest[key].length) quest[key] = generateQuestOffers(inDungeon);
+    const list = quest[key];
+    const valid = Array.isArray(list) && list.length && list.every(o => {
+        if (!o) return false;
+        if (o.id === 'generic' || o.id === 'd_generic') return true;
+        const t = QUEST_TEMPLATES.find(x => x.id === o.id);
+        return t && questAvailable(t, inDungeon);
+    });
+    if (!valid) quest[key] = generateQuestOffers(inDungeon);
     return quest[key];
 }
 
@@ -2744,8 +2796,7 @@ function claimQuest(q, inDungeon = false) {
     quest.current = null;
     quest.kills = 0;
     quest.events = {};
-    quest.offers = generateQuestOffers();
-    quest.dungeonOffers = generateQuestOffers(true);
+    refreshQuestBoards();
     closeMenu();
     showMessage(`Quest complete! +${q.reward} coins · boards refreshed`);
     saveProgress();
@@ -2800,7 +2851,7 @@ function openQuestGuide() {
         `Lv ${playerLevel()} · ${quest.completed || 0} quests done · deepest dungeon L${quest.deepest || 0}</div>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">First quest:</b> Go to the Village Elder ` +
         `(purple tent just south of the town square) and pick 1 of 3 quests. Bring back what it asks for, ` +
-        `then claim your coins. When you finish a quest, the quest resets and a fresh board is posted.</p>` +
+        `then claim your coins. When you finish a quest or level up, the quest resets and a harder board is posted.</p>` +
         `<p style="margin:6px 0;"><b style="color:#ffcf76;">Two quest boards:</b> The Village Elder posts starter ` +
         `and field quests. The Bank inside a dungeon posts the <b>hard dungeon quests</b> (Skeletons, Mithril Ore, ` +
         `Skeleton King / depth) — they unlock with your level, attributes and dungeon depth. You can abandon a ` +
@@ -3616,9 +3667,11 @@ function levelAttribute(id) {
     if (coins < cost) return showMessage(`You need ${cost} coins`);
     coins -= cost;
     attributes[id]++;
+    refreshQuestBoards();   // leveling up posts tougher quests right away
     applyPerks(true);
     saveProgress();
-    showMessage(`${ATTRIBUTE_LIST.find(a => a.id === id).name} raised to ${attributes[id]}!`);
+    showMessage(`${ATTRIBUTE_LIST.find(a => a.id === id).name} raised to ${attributes[id]}! ` +
+        `Lv ${playerLevel()} · quest boards refreshed`);
     openLevelUp();
 }
 
