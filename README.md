@@ -18,7 +18,7 @@ The game mixes cozy gathering and progression with risky dungeon crawling. Use t
 
 - **Accounts and saves** – Create an account to keep your character, gear, coins, and progress.
 - **Isometric exploration** – Wander an open overworld with a town, resources, caves, and dungeon entrances. Chopping a tree automatically fells trees right next to it.
-- **Level-gated quest boards & guide** – New players start by visiting the Village Elder in town to pick from 3 posted quests. The Elder handles starter and field quests, while the Bank inside a dungeon posts the hard quests (Skeletons, Mithril Ore, Skeleton King / depth), unlocked by your level, attributes and dungeon depth. Abandon a quest at any time; completing one resets the quest and posts a fresh board. Open the persistent **Guide** button for a full how-to-play covering fishing, cooking, forging, the bank, Save Stones, leveling and dungeons. Existing players keep their completed progress.
+- **Level-gated quest boards & guide** – New players start by visiting the Village Elder in town to pick from 3 posted quests. The Elder handles starter and field quests, while the Bank inside a dungeon posts the hard quests (Skeletons, Mithril Ore, Skeleton King / depth), unlocked by your level, attributes and dungeon depth. Abandon a quest at any time; completing one resets the quest and posts a fresh board. Open **Settings → Quest Guide** for a full how-to-play covering fishing, cooking, forging, the bank, Save Stones, leveling and dungeons. Existing players keep their completed progress.
 - **Skills and progression** – Train Woodcutting, Attack, Mining, Smithing, Fishing, Cooking, Defence, and Magic.
 - **Dark Souls–style leveling** – Spend coins to raise attributes like Vitality, Endurance, Strength, Dexterity, Intelligence, and Faith.
 - **Combat and loot** – Fight slimes and dungeon skeletons, defeat Skeleton Kings, and earn coins and materials. One-use Defence Potions from the Shop grant +10 defence for 1 minute.
@@ -34,7 +34,7 @@ The game mixes cozy gathering and progression with risky dungeon crawling. Use t
 - **Click** to move, interact, gather, attack, and use menus.
 - **Inventory / equipment panel** is on the right side of the screen.
 - **Level Up / Perks** buttons open character progression menus.
-- **Settings button** opens Settings to mute music, adjust music volume, or open the **Guide**. The **Music button** also toggles music on or off.
+- **Settings button** (top right) opens Settings to mute music, adjust music volume, or open the **Quest Guide**.
 
 ## Running Locally
 
